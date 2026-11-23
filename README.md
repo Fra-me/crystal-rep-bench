@@ -73,8 +73,19 @@ $A scripts/inspect_targets.py           # target distributions; where the error 
 ```
 
 Every representation is scored with 5-fold CV and out-of-fold MAE with a 95% bootstrap CI,
-alongside a predict-the-mean baseline. Ridge (tuning-free) is the primary probe; a small MLP
+alongside a predict-the-median baseline. Ridge (tuning-free) is the primary probe; a small MLP
 with fixed hyperparameters is a complementary check for non-linearly encoded information.
+
+Two lessons from building the harness, both now encoded in it:
+
+* **Clip standardised features.** Under leave-cluster-out splits, a descriptor dimension that is
+  almost constant in the training fold can be thousands of standard deviations away in the test
+  cluster; a linear probe then extrapolates without bound (we saw Magpie errors 100x worse than
+  the mean predictor). Standardised features are clipped to ±10σ. A unit test reproduces the
+  failure (predictions of ~5·10⁴ without the clip, ~2 with it).
+* **Fit heavy-tailed targets in log space.** The dielectric target has skewness 15 (median 2.1,
+  max 62); the top 5% of targets carry a third of the total error for every representation.
+  Tasks with positive targets and skewness > 3 are fit on log(y); errors are reported in y units.
 
 ### Evaluating the evaluation
 

@@ -36,6 +36,23 @@ def migrate_results(verbose: bool = True) -> None:
                 p.rename(target)
 
 
+def check_version(probe_version: int) -> None:
+    """Refuse to append to results computed with a different probe definition."""
+    vfile = RESULTS / "PROBE_VERSION"
+    has_results = (RESULTS / "probes.csv").exists()
+    if vfile.exists():
+        found = int(vfile.read_text().strip())
+    else:
+        found = 1 if has_results else probe_version  # results predating versioning are v1
+    if found != probe_version:
+        raise SystemExit(
+            f"results/ was computed with probe version {found}, code is at {probe_version}.\n"
+            f"Archive it and recompute:  mv results results_v{found} && mkdir results"
+        )
+    RESULTS.mkdir(exist_ok=True)
+    vfile.write_text(f"{probe_version}\n")
+
+
 def read_probes() -> pd.DataFrame:
     migrate_results(verbose=False)
     return pd.read_csv(RESULTS / "probes.csv").drop_duplicates(subset=KEY, keep="first")

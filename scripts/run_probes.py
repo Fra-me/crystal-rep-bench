@@ -22,8 +22,8 @@ from sklearn.exceptions import ConvergenceWarning
 
 from crystalrep.config import RESULTS, data_config, load_yaml
 from crystalrep.features import load_features, load_task
-from crystalrep.probes import bootstrap_ci, cross_validate, learning_curve, mae
-from crystalrep.results import migrate_results
+from crystalrep.probes import PROBE_VERSION, bootstrap_ci, cross_validate, learning_curve, mae
+from crystalrep.results import check_version, migrate_results
 from crystalrep.splits import make_splits
 
 PROBE_FIELDS = [
@@ -59,7 +59,7 @@ def main() -> None:
     ap.add_argument("--skip-lc", action="store_true", help="skip learning curves")
     args = ap.parse_args()
 
-    RESULTS.mkdir(exist_ok=True)
+    check_version(PROBE_VERSION)
     (RESULTS / "oof").mkdir(exist_ok=True)
     migrate_results()
     probes_csv, lc_csv = RESULTS / "probes.csv", RESULTS / "learning_curves.csv"
@@ -67,8 +67,10 @@ def main() -> None:
     done_lc = _done(lc_csv, ["task", "rep", "pooling"])
     seed, k = cfg["seed"], cfg["n_splits"]
 
+    tasks_cfg = data_config()["tasks"]
     for task in args.tasks:
         data = load_task(task)
+        tt = tasks_cfg[task].get("target_transform")
         splits = {}
         for s, spec in cfg["splits"].items():
             space = spec.get("space")
@@ -82,7 +84,7 @@ def main() -> None:
                 n_splits=k,
                 seed=seed,
             )
-        print(f"\n=== {task}: n={len(data.y)} ===")
+        print(f"\n=== {task}: n={len(data.y)}  target_transform={tt} ===")
 
         for rep in cfg["representations"]:
             name, pooling = rep["name"], rep["pooling"]
@@ -98,7 +100,7 @@ def main() -> None:
                     if key in done:
                         continue
                     t0 = time.time()
-                    oof, folds = cross_validate(p_kind, X, data.y, splits[split], seed)
+                    oof, folds = cross_validate(p_kind, X, data.y, splits[split], seed, tt)
                     lo, hi = bootstrap_ci(data.y, oof, seed=seed)
                     row = {
                         "task": task,
@@ -127,7 +129,8 @@ def main() -> None:
             lc = cfg["learning_curve"]
             if not args.skip_lc and name != "dummy" and (task, name, pooling) not in done_lc:
                 for r in learning_curve(lc["probe"], X, data.y, lc["sizes"],
-                                        repeats=lc["repeats"], seed=seed):  # fmt: skip
+                                        repeats=lc["repeats"], seed=seed,
+                                        target_transform=tt):  # fmt: skip
                     _append(lc_csv, LC_FIELDS,
                             {"task": task, "rep": name, "pooling": pooling,
                              "probe": lc["probe"], **r})  # fmt: skip

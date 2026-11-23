@@ -1,9 +1,11 @@
 # Matbench tasks used for probing. `target` is the column name in matminer's dataset.
 # Tasks are deliberately diverse: tiny vs large, MLIP-adjacent vs not.
+# target_transform: log for strictly positive targets with skewness > 3 (see
+# scripts/inspect_targets.py). Probes are fit on log(y); errors are always reported in y units.
 tasks:
-  jdft2d:      {dataset: matbench_jdft2d,     target: exfoliation_en,  unit: meV/atom, kind: energetic}
+  jdft2d:      {dataset: matbench_jdft2d,     target: exfoliation_en,  unit: meV/atom, kind: energetic,  target_transform: log}
   phonons:     {dataset: matbench_phonons,    target: last phdos peak, unit: cm^-1,    kind: vibrational}
-  dielectric:  {dataset: matbench_dielectric, target: n,               unit: "-",      kind: electronic}
+  dielectric:  {dataset: matbench_dielectric, target: n,               unit: "-",      kind: electronic, target_transform: log}
   log_gvrh:    {dataset: matbench_log_gvrh,   target: log10(G_VRH),    unit: log10(GPa), kind: mechanical}
   mp_gap:      {dataset: matbench_mp_gap,     target: gap pbe,         unit: eV,       kind: electronic, subsample: 20000}
 

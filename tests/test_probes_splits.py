@@ -69,3 +69,41 @@ def test_paired_bootstrap_detects_better_model():
     assert r["delta"] > 0 and r["lo"] > 0 and r["frac_a_better"] > 0.95
     same = paired_bootstrap_diff(y, good, good, n_boot=100)
     assert same["delta"] == 0 and same["lo"] == 0 == same["hi"]
+
+
+def test_clip_prevents_extrapolation_blowup():
+    """A feature that is ~constant in train but not in test must not explode the probe."""
+    from crystalrep.probes import make_probe
+
+    rng = np.random.default_rng(0)
+    X_tr = rng.normal(size=(200, 5))
+    X_tr[:, 0] = 1.0 + 1e-6 * rng.normal(size=200)  # near-constant in the training fold
+    y_tr = X_tr[:, 1] + 0.1 * rng.normal(size=200)
+    X_te = rng.normal(size=(50, 5))
+    X_te[:, 0] = 5.0  # out of distribution: 4e6 standard deviations away
+    pred = make_probe("ridge").fit(X_tr, y_tr).predict(X_te)
+    assert np.abs(pred).max() < 50
+
+
+def test_log_target_reports_original_units():
+    from crystalrep.probes import cross_validate
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 4))
+    y = np.exp(X[:, 0] + 0.05 * rng.normal(size=300))  # log-normal, positive
+    splits = make_splits("random", len(y))
+    oof_log, _ = cross_validate("ridge", X, y, splits, target_transform="log")
+    oof_raw, _ = cross_validate("ridge", X, y, splits)
+    assert np.all(oof_log > 0)  # back-transformed predictions live in y units
+    assert mae(y, oof_log) < mae(y, oof_raw)
+
+
+def test_version_guard(tmp_path, monkeypatch):
+    import crystalrep.results as res
+
+    monkeypatch.setattr(res, "RESULTS", tmp_path)
+    (tmp_path / "probes.csv").write_text("task\n")  # pre-versioning results => v1
+    with pytest.raises(SystemExit):
+        res.check_version(2)
+    res.check_version(1)  # matching version is fine and records it
+    assert (tmp_path / "PROBE_VERSION").read_text().strip() == "1"

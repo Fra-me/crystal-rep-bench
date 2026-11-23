@@ -3,8 +3,14 @@
 ridge : linear probe (RidgeCV, alpha chosen by efficient leave-one-out on the train fold).
         "How much of the property is *linearly* readable from the representation?"
 mlp   : 2-layer MLP. "How much is readable at all, with a little non-linearity?"
-dummy : predicts the training mean. Every number must be read relative to this.
-All probes standardise features inside the pipeline, so scaling is fit on train folds only.
+dummy : predicts the training median (the best constant under MAE). Every number must be
+        read relative to this.
+All probes standardise features inside the pipeline (fit on train folds only) and then clip
+standardised values to +-CLIP. Without the clip, a feature that is near-constant in the
+training fold but not in a held-out cluster explodes after scaling and a linear probe
+extrapolates without bound (observed with Magpie under leave-cluster-out splits).
+Heavy-tailed targets can be fit in log space (`target_transform="log"`); predictions are
+mapped back, so every reported error is in the task's original units.
 """
 
 from __future__ import annotations
@@ -12,23 +18,36 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
+from sklearn.compose import TransformedTargetRegressor
 from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import RidgeCV
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from .splits import Split
 
 ALPHAS = np.logspace(-3, 5, 17)
+CLIP = 10.0
+PROBE_VERSION = 2  # bump whenever probe definitions change; results/ must then be recomputed
 
 
-def make_probe(kind: str, seed: int = 0):
+def _clip(X):
+    return np.clip(X, -CLIP, CLIP)
+
+
+def _scaler():
+    return [StandardScaler(), FunctionTransformer(_clip)]
+
+
+def make_probe(kind: str, seed: int = 0, target_transform: str | None = None):
+    if kind == "dummy":
+        return DummyRegressor(strategy="median")
     if kind == "ridge":
-        return make_pipeline(StandardScaler(), RidgeCV(alphas=ALPHAS))
-    if kind == "mlp":
-        return make_pipeline(
-            StandardScaler(),
+        model = make_pipeline(*_scaler(), RidgeCV(alphas=ALPHAS))
+    elif kind == "mlp":
+        model = make_pipeline(
+            *_scaler(),
             MLPRegressor(
                 hidden_layer_sizes=(256, 128),
                 alpha=1e-3,
@@ -40,9 +59,13 @@ def make_probe(kind: str, seed: int = 0):
                 random_state=seed,
             ),
         )
-    if kind == "dummy":
-        return DummyRegressor(strategy="mean")
-    raise ValueError(f"unknown probe {kind!r}")
+    else:
+        raise ValueError(f"unknown probe {kind!r}")
+    if target_transform == "log":
+        return TransformedTargetRegressor(model, func=np.log, inverse_func=np.exp)
+    if target_transform is not None:
+        raise ValueError(f"unknown target_transform {target_transform!r}")
+    return model
 
 
 def mae(y: np.ndarray, p: np.ndarray) -> float:
@@ -50,13 +73,18 @@ def mae(y: np.ndarray, p: np.ndarray) -> float:
 
 
 def cross_validate(
-    probe: str, X: np.ndarray, y: np.ndarray, splits: list[Split], seed: int = 0
+    probe: str,
+    X: np.ndarray,
+    y: np.ndarray,
+    splits: list[Split],
+    seed: int = 0,
+    target_transform: str | None = None,
 ) -> tuple[np.ndarray, list[float]]:
     """Out-of-fold predictions (every sample predicted exactly once) and per-fold MAEs."""
     oof = np.full(len(y), np.nan)
     fold_mae = []
     for tr, te in splits:
-        model = make_probe(probe, seed).fit(X[tr], y[tr])
+        model = make_probe(probe, seed, target_transform).fit(X[tr], y[tr])
         oof[te] = model.predict(X[te])
         fold_mae.append(mae(y[te], oof[te]))
     if np.isnan(oof).any():
@@ -119,6 +147,7 @@ def learning_curve(
     test_frac: float = 0.2,
     repeats: int = 3,
     seed: int = 0,
+    target_transform: str | None = None,
 ) -> list[dict]:
     """MAE on a fixed held-out set vs number of training samples (nested random subsets)."""
     rows = []
@@ -131,6 +160,6 @@ def learning_curve(
             if n > len(pool):
                 continue
             tr = pool[:n]
-            model = make_probe(probe, seed + r).fit(X[tr], y[tr])
+            model = make_probe(probe, seed + r, target_transform).fit(X[tr], y[tr])
             rows.append({"repeat": r, "n_train": n, "mae": mae(y[te], model.predict(X[te]))})
     return rows
