@@ -1,0 +1,31 @@
+# Which representations to probe. `name` is an encoder from encoders.yaml, several joined
+# with "+" are concatenated; "dummy" is the predict-the-mean baseline.
+representations:
+  - {name: dummy,              pooling: mean}
+  - {name: magpie,             pooling: mean}       # composition only
+  - {name: soap_geom,          pooling: mean_std}   # geometry only
+  - {name: soap_geom+magpie,   pooling: mean_std}   # classical structure + composition
+  - {name: mace_mp_small,      pooling: mean}
+  - {name: mace_mp_small,      pooling: mean_std}
+  - {name: chgnet,             pooling: mean_std}
+  - {name: chgnet,             pooling: native}     # CHGNet's own crystal readout
+  - {name: orb_v3_direct_omat, pooling: mean}
+  - {name: orb_v3_direct_omat, pooling: mean_std}
+
+splits: [random, chemsys, cluster]
+n_splits: 5
+seed: 0
+
+# Ridge runs on every (representation, split). The MLP is ~100x slower, so by default it
+# only runs on the random split; add splits here if time allows.
+probes:
+  ridge: [random, chemsys, cluster]
+  mlp: [random]
+
+# Descriptor space used to define clusters for the `cluster` split (shared by all reps).
+cluster_features: {name: soap_geom+magpie, pooling: mean_std}
+
+learning_curve:
+  probe: ridge
+  sizes: [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
+  repeats: 3

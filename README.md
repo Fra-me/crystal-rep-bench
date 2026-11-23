@@ -61,6 +61,19 @@ $A scripts/embed.py --encoder soap_geom --tasks all
 $A scripts/embed.py --encoder magpie    --tasks all
 ```
 
+### Module 2 — probes
+
+```bash
+$A scripts/run_probes.py --skip-mlp     # ridge on 3 splits + learning curves (minutes)
+$A scripts/run_probes.py                # adds the MLP probe (random split; ~1 h)
+$A scripts/summarize_probes.py          # skill tables, split penalties, MAE with 95% CI
+```
+
+Every representation is scored with 5-fold CV under three split strategies
+(`random`, `chemsys` = no shared chemical system between train and test,
+`cluster` = leave-cluster-out in a SOAP+Magpie descriptor space). Out-of-fold MAE is
+reported with a 95% bootstrap CI, alongside a predict-the-mean baseline.
+
 ## Tasks
 
 | Task | N | Target | Kind |
@@ -76,8 +89,9 @@ Structures with more than 200 atoms are dropped to keep everything laptop-sized;
 ## Status
 
 - [x] Module 0 — data, encoders, cache, resumable jobs, tests, CI
-- [ ] Module 2 — probes, learning curves, bootstrap CIs
-- [ ] Module 3 — random vs cluster vs chemical-system splits; argyrodite OOD case study
+- [x] Module 2 — probes, learning curves, bootstrap CIs (code; results pending)
+- [x] Module 3a — random vs chemical-system vs cluster splits
+- [ ] Module 3b — argyrodite OOD case study
 - [ ] Module 1 — structure ↔ text contrastive alignment, formula-masking ablation
 
 ## License

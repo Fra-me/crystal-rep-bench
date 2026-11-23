@@ -1,4 +1,10 @@
-from crystalrep.data.text import ELEMENT_TOKEN, FORMULA_TOKEN, mask_chemistry
+from crystalrep.data.text import ELEMENT_TOKEN, FORMULA_TOKEN, clean_text, mask_chemistry
+
+
+def test_clean_numpy_repr():
+    t = "sheets oriented in the (np.int64(0), np.int64(0), np.int64(1)) direction, np.float64(2.5)"
+    assert clean_text(t) == "sheets oriented in the (0, 0, 1) direction, 2.5"
+    assert clean_text(clean_text(t)) == clean_text(t)
 
 
 def test_masks_formulas_and_charges():

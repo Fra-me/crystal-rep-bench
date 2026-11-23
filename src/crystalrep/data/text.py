@@ -87,10 +87,19 @@ def describe(structure: Structure) -> str:
     return _describer.describe(_condenser.condense_structure(structure))
 
 
+# robocrys + numpy>=2 prints "(np.int64(0), np.int64(0), np.int64(1))" instead of "(0, 0, 1)".
+_NUMPY_REPR_RE = re.compile(r"np\.(?:int|float|uint)\d*\(([^()]*)\)")
+
+
+def clean_text(text: str) -> str:
+    """Normalise artefacts in generated descriptions. Idempotent; safe on already-clean text."""
+    return _NUMPY_REPR_RE.sub(r"\1", text)
+
+
 def describe_record(rec: dict) -> tuple[str, dict | None, str | None]:
     """Worker function for multiprocessing: (id, {"text", "text_masked"} | None, error | None)."""
     try:
-        text = describe(rec["structure"])
+        text = clean_text(describe(rec["structure"]))
         return rec["id"], {"text": text, "text_masked": mask_chemistry(text)}, None
     except Exception as exc:  # robocrys fails on some exotic structures; record and move on
         return rec["id"], None, f"{type(exc).__name__}: {exc}"
