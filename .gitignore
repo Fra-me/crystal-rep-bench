@@ -15,3 +15,5 @@ logs/
 
 # Private DFT data: only committed if explicitly cleared for release.
 data/lpsco/
+results/oof/
+results_v*/
