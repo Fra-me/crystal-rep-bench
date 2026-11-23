@@ -76,7 +76,7 @@ Every representation is scored with 5-fold CV and out-of-fold MAE with a 95% boo
 alongside a predict-the-median baseline. Ridge (tuning-free) is the primary probe; a small MLP
 with fixed hyperparameters is a complementary check for non-linearly encoded information.
 
-Two lessons from building the harness, both now encoded in it:
+Lessons from building the harness, all now encoded in it (each has a unit test):
 
 * **Clip standardised features.** Under leave-cluster-out splits, a descriptor dimension that is
   almost constant in the training fold can be thousands of standard deviations away in the test
@@ -86,6 +86,12 @@ Two lessons from building the harness, both now encoded in it:
 * **Fit heavy-tailed targets in log space.** The dielectric target has skewness 15 (median 2.1,
   max 62); the top 5% of targets carry a third of the total error for every representation.
   Tasks with positive targets and skewness > 3 are fit on log(y); errors are reported in y units.
+  This changed a conclusion: before the fix, MACE appeared to beat Orb on the dielectric task;
+  after it, Orb is better by ~7% (paired bootstrap, CI excludes zero). The earlier "result" was
+  the heavy tail talking.
+* **Bound back-transformed predictions.** With a log target, an MLP on a 636-sample task can
+  predict far outside the training range in log space, and exp() amplifies it into errors of
+  thousands of meV/atom. Log-space predictions are clipped to the training range.
 
 ### Evaluating the evaluation
 

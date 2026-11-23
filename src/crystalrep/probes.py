@@ -10,7 +10,10 @@ standardised values to +-CLIP. Without the clip, a feature that is near-constant
 training fold but not in a held-out cluster explodes after scaling and a linear probe
 extrapolates without bound (observed with Magpie under leave-cluster-out splits).
 Heavy-tailed targets can be fit in log space (`target_transform="log"`); predictions are
-mapped back, so every reported error is in the task's original units.
+clipped to the range of log-targets seen in training and mapped back, so every reported
+error is in the task's original units. The clip matters: on a 636-sample task an MLP
+occasionally predicts far outside the training range in log space, and exp() turns that
+into errors of thousands of meV/atom.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
-from sklearn.compose import TransformedTargetRegressor
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import RidgeCV
 from sklearn.neural_network import MLPRegressor
@@ -29,7 +32,23 @@ from .splits import Split
 
 ALPHAS = np.logspace(-3, 5, 17)
 CLIP = 10.0
-PROBE_VERSION = 2  # bump whenever probe definitions change; results/ must then be recomputed
+PROBE_VERSION = 3  # bump whenever probe definitions change; results/ must then be recomputed
+
+
+class LogTargetRegressor(RegressorMixin, BaseEstimator):
+    """Fit `model` on log(y); predict exp(clip(f(X), [min, max] of training log y))."""
+
+    def __init__(self, model):
+        self.model = model
+
+    def fit(self, X, y):
+        z = np.log(y)
+        self.lo_, self.hi_ = float(z.min()), float(z.max())
+        self.model_ = clone(self.model).fit(X, z)
+        return self
+
+    def predict(self, X):
+        return np.exp(np.clip(self.model_.predict(X), self.lo_, self.hi_))
 
 
 def _clip(X):
@@ -62,7 +81,7 @@ def make_probe(kind: str, seed: int = 0, target_transform: str | None = None):
     else:
         raise ValueError(f"unknown probe {kind!r}")
     if target_transform == "log":
-        return TransformedTargetRegressor(model, func=np.log, inverse_func=np.exp)
+        return LogTargetRegressor(model)
     if target_transform is not None:
         raise ValueError(f"unknown target_transform {target_transform!r}")
     return model

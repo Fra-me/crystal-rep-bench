@@ -107,3 +107,15 @@ def test_version_guard(tmp_path, monkeypatch):
         res.check_version(2)
     res.check_version(1)  # matching version is fine and records it
     assert (tmp_path / "PROBE_VERSION").read_text().strip() == "1"
+
+
+def test_log_target_predictions_stay_in_training_range():
+    from crystalrep.probes import LogTargetRegressor, make_probe
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(100, 3))
+    y = np.exp(rng.normal(size=100))
+    m = make_probe("ridge", target_transform="log").fit(X, y)
+    assert isinstance(m, LogTargetRegressor)
+    p = m.predict(1e6 * rng.normal(size=(20, 3)))  # absurd inputs
+    assert p.min() >= y.min() - 1e-9 and p.max() <= y.max() + 1e-9
