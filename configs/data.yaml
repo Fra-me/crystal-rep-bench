@@ -1,0 +1,12 @@
+# Matbench tasks used for probing. `target` is the column name in matminer's dataset.
+# Tasks are deliberately diverse: tiny vs large, MLIP-adjacent vs not.
+tasks:
+  jdft2d:      {dataset: matbench_jdft2d,     target: exfoliation_en,  unit: meV/atom, kind: energetic}
+  phonons:     {dataset: matbench_phonons,    target: last phdos peak, unit: cm^-1,    kind: vibrational}
+  dielectric:  {dataset: matbench_dielectric, target: n,               unit: "-",      kind: electronic}
+  log_gvrh:    {dataset: matbench_log_gvrh,   target: log10(G_VRH),    unit: log10(GPa), kind: mechanical}
+  mp_gap:      {dataset: matbench_mp_gap,     target: gap pbe,         unit: eV,       kind: electronic, subsample: 20000}
+
+# Structures above this size are dropped (and counted in the prep log) to bound compute on a laptop.
+max_atoms: 200
+seed: 0

@@ -1,0 +1,85 @@
+# crystal-rep-bench
+
+**How much do universal machine-learned interatomic potentials actually know about a crystal — and how do we measure it without fooling ourselves?**
+
+Universal MLIPs (MACE-MP-0, CHGNet, Orb) are trained to predict energies and forces, but on the way they learn a general-purpose representation of atomic environments. This repo treats them as *frozen crystal encoders* and asks three questions:
+
+1. **Probing** — which properties can be read out of each representation, how data-efficiently, and do they beat classical descriptors (geometry-only SOAP, Magpie composition features)?
+2. **Alignment** — can a structure representation be aligned with natural-language descriptions of the same crystal (CLIP-style contrastive learning), and is that alignment more than formula matching?
+3. **Honest evaluation** — how much do random splits, near-duplicates and pretraining overlap inflate the numbers, and do models that look good on Matbench hold up on a real out-of-distribution problem (oxygen-doped Li₆PS₅Cl argyrodite, 500 DFT configurations)?
+
+> 🚧 Work in progress. Results will be added as each module lands.
+
+## Design
+
+```
+data/processed/*.jsonl.gz      structures + targets (environment-neutral)
+        │
+        ├── envs/.venv-mace    ─┐
+        ├── envs/.venv-chgnet  ─┼─ scripts/embed.py ──► cache/embeddings/<encoder>-<hash>/<task>/embeddings.npz
+        ├── envs/.venv-orb     ─┤
+        └── envs/.venv-analysis ┘  (SOAP, Magpie, Robocrystallographer texts, probes, alignment, figures)
+```
+
+* **Encoders are decoupled from analysis.** Each MLIP runs in its own environment (their torch/e3nn pins conflict); they communicate only through files on disk.
+* **Cache keys are content hashes** of encoder name, parameters and package version — changing anything recomputes, nothing is silently reused.
+* **Long jobs are resumable.** Embedding and text generation write chunked part files and skip finished ids on restart; failures are logged, not fatal.
+
+| Encoder | Architecture | Pretraining data | Notes |
+|---|---|---|---|
+| `mace_mp_small` | equivariant MPNN | MPtrj (Materials Project) | invariant node features, all layers |
+| `chgnet` | graph + charge/magmom | MPtrj | + CHGNet's native crystal readout |
+| `orb_v3_direct_omat` | non-equivariant GNS | OMat24 (**not** Materials Project) | useful contrast for pretraining overlap |
+| `soap_geom` | — | — | single-species SOAP: geometry only |
+| `magpie` | — | — | elemental statistics: composition only |
+
+## Setup
+
+```bash
+brew install uv
+bash envs/setup_envs.sh          # analysis, mace, chgnet, orb  (Python 3.12)
+
+# check every encoder in its own env (prints dim and ms/structure)
+envs/.venv-mace/bin/python     scripts/smoke_test.py --encoder mace_mp_small
+envs/.venv-chgnet/bin/python   scripts/smoke_test.py --encoder chgnet
+envs/.venv-orb/bin/python      scripts/smoke_test.py --encoder orb_v3_direct_omat
+envs/.venv-analysis/bin/python scripts/smoke_test.py --encoder soap_geom
+envs/.venv-analysis/bin/python scripts/smoke_test.py --encoder magpie
+envs/.venv-analysis/bin/python -m pytest -q
+```
+
+## Pipeline
+
+```bash
+A=envs/.venv-analysis/bin/python
+$A scripts/prepare_data.py                                   # Matbench -> data/processed
+$A scripts/generate_texts.py --tasks mp_gap --workers 8      # Robocrystallographer (resumable)
+envs/.venv-mace/bin/python   scripts/embed.py --encoder mace_mp_small     --tasks all
+envs/.venv-chgnet/bin/python scripts/embed.py --encoder chgnet            --tasks all
+envs/.venv-orb/bin/python    scripts/embed.py --encoder orb_v3_direct_omat --tasks all
+$A scripts/embed.py --encoder soap_geom --tasks all
+$A scripts/embed.py --encoder magpie    --tasks all
+```
+
+## Tasks
+
+| Task | N | Target | Kind |
+|---|---|---|---|
+| `jdft2d` | 636 | exfoliation energy | energetic |
+| `phonons` | 1,265 | last phonon DOS peak | vibrational |
+| `dielectric` | 4,764 | refractive index | electronic |
+| `log_gvrh` | 10,987 | log shear modulus | mechanical |
+| `mp_gap` | 20,000 (random subset) | PBE band gap | electronic |
+
+Structures with more than 200 atoms are dropped to keep everything laptop-sized; counts are logged in `data/processed/prep_stats.json`. Numbers here are therefore **not** comparable to the official Matbench leaderboard, and are not meant to be.
+
+## Status
+
+- [x] Module 0 — data, encoders, cache, resumable jobs, tests, CI
+- [ ] Module 2 — probes, learning curves, bootstrap CIs
+- [ ] Module 3 — random vs cluster vs chemical-system splits; argyrodite OOD case study
+- [ ] Module 1 — structure ↔ text contrastive alignment, formula-masking ablation
+
+## License
+
+MIT

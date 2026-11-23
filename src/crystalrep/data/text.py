@@ -1,0 +1,96 @@
+"""Text modality: Robocrystallographer descriptions of each structure.
+
+We store two versions per structure:
+    text           : the full description
+    text_masked    : same text with chemical formulas and element names/symbols replaced by
+                     placeholder tokens. Used in Module 1 to test whether structure<->text
+                     alignment relies on the trivial shortcut of matching formulas.
+"""
+
+from __future__ import annotations
+
+import re
+
+from pymatgen.core import Element, Structure
+
+_ELEMENTS = [e for e in Element]
+# Longest first so "Cl" is matched before "C" etc.
+_SYMBOLS = sorted((e.symbol for e in _ELEMENTS), key=len, reverse=True)
+_NAMES = sorted((e.long_name for e in _ELEMENTS), key=len, reverse=True)
+
+# A formula-like token: >=1 element symbol with optional counts/charges, e.g. Li6PS5Cl, Li(1+).
+_FORMULA_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:(?:{})(?:\d+(?:\.\d+)?)?(?:\([0-9.]*[+-]\))?)+(?![A-Za-z0-9])".format(
+        "|".join(_SYMBOLS)
+    )
+)
+_NAME_RE = re.compile(
+    r"\b(?:{})\b".format("|".join(_NAMES))
+)  # capitalised names only ("lead" stays)
+
+FORMULA_TOKEN = "[FORMULA]"
+ELEMENT_TOKEN = "[ELEMENT]"
+
+
+_SINGLE_SYMBOL_RE = re.compile(r"(?:{})".format("|".join(_SYMBOLS)))
+
+
+# Element symbols that are also ordinary English words.
+_AMBIGUOUS = {"In", "As", "No", "At", "Be", "He", "I", "Am"}
+# Contexts in which even an ambiguous symbol is clearly chemical: "In(3+)", "As-O", "I atoms".
+_CHEM_CONTEXT_RE = re.compile(r"^(?:\(|-|\s+atoms?\b|\s+sites?\b|\s+is bonded\b)")
+
+
+def _formula_sub(match: re.Match) -> str:
+    tok = match.group(0)
+    is_compound = (
+        any(ch.isdigit() for ch in tok) or "(" in tok or len(_SINGLE_SYMBOL_RE.findall(tok)) >= 2
+    )
+    if is_compound:
+        return FORMULA_TOKEN
+    if tok not in _AMBIGUOUS or _CHEM_CONTEXT_RE.match(match.string[match.end() :]):
+        return ELEMENT_TOKEN
+    return tok
+
+
+# Space-group symbols ("F-43m", "P6_3/mmc", "I4/mmm") look like formulas; robocrys always writes
+# them right before "space group", so shield them during masking.
+_SPACEGROUP_RE = re.compile(r"\S+(?= space group)")
+
+
+def mask_chemistry(text: str) -> str:
+    """Replace formulas / element symbols and element names with placeholder tokens."""
+    shielded: list[str] = []
+
+    def _shield(m: re.Match) -> str:
+        shielded.append(m.group(0))
+        return f"\x00{len(shielded) - 1}\x00"
+
+    text = _SPACEGROUP_RE.sub(_shield, text)
+    text = _NAME_RE.sub(ELEMENT_TOKEN, text)
+    text = _FORMULA_RE.sub(_formula_sub, text)
+    return re.sub(r"\x00(\d+)\x00", lambda m: shielded[int(m.group(1))], text)
+
+
+_condenser = None
+_describer = None
+
+
+def describe(structure: Structure) -> str:
+    """Robocrystallographer description. Lazily builds (per process) the condenser/describer."""
+    global _condenser, _describer
+    if _condenser is None:
+        from robocrys import StructureCondenser, StructureDescriber
+
+        _condenser = StructureCondenser()
+        _describer = StructureDescriber(describe_symmetry_labels=False, return_parts=False)
+    return _describer.describe(_condenser.condense_structure(structure))
+
+
+def describe_record(rec: dict) -> tuple[str, dict | None, str | None]:
+    """Worker function for multiprocessing: (id, {"text", "text_masked"} | None, error | None)."""
+    try:
+        text = describe(rec["structure"])
+        return rec["id"], {"text": text, "text_masked": mask_chemistry(text)}, None
+    except Exception as exc:  # robocrys fails on some exotic structures; record and move on
+        return rec["id"], None, f"{type(exc).__name__}: {exc}"

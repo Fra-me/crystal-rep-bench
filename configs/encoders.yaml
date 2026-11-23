@@ -1,0 +1,17 @@
+# Each encoder runs in its own environment (see envs/). `env` says which one.
+# Changing any parameter changes the cache key, so old embeddings are never silently reused.
+mace_mp_small:
+  env: mace
+  params: {model: small, default_dtype: float32, num_layers: -1}
+chgnet:
+  env: chgnet
+  params: {model_name: "0.3.0"}
+orb_v3_direct_omat:
+  env: orb
+  params: {checkpoint: orb_v3_direct_20_omat, precision: float32-high, edge_method: knn_scipy}
+soap_geom:
+  env: analysis
+  params: {r_cut: 5.0, n_max: 8, l_max: 6, sigma: 0.5}
+magpie:
+  env: analysis
+  params: {preset: magpie}

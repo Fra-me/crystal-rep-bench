@@ -1,0 +1,17 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv*/
+envs/.venv-*/
+.DS_Store
+
+# Large, regenerable artefacts: produced by scripts, never committed.
+data/raw/
+data/processed/
+data/texts/
+cache/
+logs/
+
+# Private DFT data: only committed if explicitly cleared for release.
+data/lpsco/
