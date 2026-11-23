@@ -56,3 +56,16 @@ def test_learning_curve_improves(toy):
     small = np.mean([r["mae"] for r in rows if r["n_train"] == 15])
     large = np.mean([r["mae"] for r in rows if r["n_train"] == 200])
     assert large < small
+
+
+def test_paired_bootstrap_detects_better_model():
+    from crystalrep.probes import paired_bootstrap_diff
+
+    rng = np.random.default_rng(0)
+    y = rng.normal(size=2000)
+    good = y + rng.normal(scale=0.5, size=2000)
+    bad = y + rng.normal(scale=0.6, size=2000)
+    r = paired_bootstrap_diff(y, good, bad, n_boot=500)
+    assert r["delta"] > 0 and r["lo"] > 0 and r["frac_a_better"] > 0.95
+    same = paired_bootstrap_diff(y, good, good, n_boot=100)
+    assert same["delta"] == 0 and same["lo"] == 0 == same["hi"]

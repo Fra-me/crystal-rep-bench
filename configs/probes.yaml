@@ -12,18 +12,24 @@ representations:
   - {name: orb_v3_direct_omat, pooling: mean}
   - {name: orb_v3_direct_omat, pooling: mean_std}
 
-splits: [random, chemsys, cluster]
+# Split strategies. A leave-cluster-out split is defined in *some* descriptor space, and
+# test points end up far from training points in that space specifically, which handicaps
+# representations close to it. So we cluster in three different spaces and check whether
+# conclusions survive the choice (see README, "Evaluating the evaluation").
+splits:
+  random:            {kind: random}
+  chemsys:           {kind: chemsys}
+  cluster_classical: {kind: cluster, space: {name: soap_geom+magpie,   pooling: mean_std}}
+  cluster_orb:       {kind: cluster, space: {name: orb_v3_direct_omat, pooling: mean_std}}
+  cluster_mace:      {kind: cluster, space: {name: mace_mp_small,      pooling: mean_std}}
 n_splits: 5
 seed: 0
 
-# Ridge runs on every (representation, split). The MLP is ~100x slower, so by default it
-# only runs on the random split; add splits here if time allows.
+# Ridge runs on every split. The MLP only on the random split (it is a complementary
+# check with untuned hyperparameters; ridge is the primary, tuning-free comparison).
 probes:
-  ridge: [random, chemsys, cluster]
+  ridge: [random, chemsys, cluster_classical, cluster_orb, cluster_mace]
   mlp: [random]
-
-# Descriptor space used to define clusters for the `cluster` split (shared by all reps).
-cluster_features: {name: soap_geom+magpie, pooling: mean_std}
 
 learning_curve:
   probe: ridge

@@ -51,6 +51,7 @@ envs/.venv-analysis/bin/python -m pytest -q
 ## Pipeline
 
 ```bash
+export PYTHONUNBUFFERED=1   # progress shows live even through `| tee`
 A=envs/.venv-analysis/bin/python
 $A scripts/prepare_data.py                                   # Matbench -> data/processed
 $A scripts/generate_texts.py --tasks mp_gap --workers 8      # Robocrystallographer (resumable)
@@ -64,15 +65,33 @@ $A scripts/embed.py --encoder magpie    --tasks all
 ### Module 2 — probes
 
 ```bash
-$A scripts/run_probes.py --skip-mlp     # ridge on 3 splits + learning curves (minutes)
-$A scripts/run_probes.py                # adds the MLP probe (random split; ~1 h)
-$A scripts/summarize_probes.py          # skill tables, split penalties, MAE with 95% CI
+$A scripts/run_probes.py --skip-mlp     # ridge on all splits + learning curves (minutes)
+$A scripts/run_probes.py                # adds the MLP probe on the random split
+$A scripts/summarize_probes.py          # skill, split penalties, ranking robustness, MAE with CI
+$A scripts/compare_reps.py              # paired-bootstrap: is the best representation really better?
+$A scripts/inspect_targets.py           # target distributions; where the error mass sits
 ```
 
-Every representation is scored with 5-fold CV under three split strategies
-(`random`, `chemsys` = no shared chemical system between train and test,
-`cluster` = leave-cluster-out in a SOAP+Magpie descriptor space). Out-of-fold MAE is
-reported with a 95% bootstrap CI, alongside a predict-the-mean baseline.
+Every representation is scored with 5-fold CV and out-of-fold MAE with a 95% bootstrap CI,
+alongside a predict-the-mean baseline. Ridge (tuning-free) is the primary probe; a small MLP
+with fixed hyperparameters is a complementary check for non-linearly encoded information.
+
+### Evaluating the evaluation
+
+Split strategies, from easiest to hardest:
+
+| Split | Held out together | Question |
+|---|---|---|
+| `random` | nothing | the number most papers report |
+| `chemsys` | same chemical system (e.g. Li-P-S) | chemical extrapolation |
+| `cluster_classical` | k-means clusters in SOAP+Magpie space | unseen kinds of materials |
+| `cluster_orb` | clusters in Orb-embedding space | same, different notion of "kind" |
+| `cluster_mace` | clusters in MACE-embedding space | same, different notion of "kind" |
+
+A leave-cluster-out split pushes test points away from training points *in the space it was
+built in*, which handicaps representations close to that space. A single cluster split
+therefore quietly favours some representations over others. We build it in three spaces and
+report whether conclusions survive the choice (`summarize_probes.py`, ranking table).
 
 ## Tasks
 
@@ -90,7 +109,7 @@ Structures with more than 200 atoms are dropped to keep everything laptop-sized;
 
 - [x] Module 0 — data, encoders, cache, resumable jobs, tests, CI
 - [x] Module 2 — probes, learning curves, bootstrap CIs (code; results pending)
-- [x] Module 3a — random vs chemical-system vs cluster splits
+- [x] Module 3a — random / chemical-system / cluster splits in three descriptor spaces; paired bootstrap
 - [ ] Module 3b — argyrodite OOD case study
 - [ ] Module 1 — structure ↔ text contrastive alignment, formula-masking ablation
 

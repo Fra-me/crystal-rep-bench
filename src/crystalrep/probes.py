@@ -80,6 +80,37 @@ def bootstrap_ci(
     return float(np.quantile(stats, a)), float(np.quantile(stats, 1 - a))
 
 
+def paired_bootstrap_diff(
+    y: np.ndarray,
+    p_a: np.ndarray,
+    p_b: np.ndarray,
+    n_boot: int = 1000,
+    level: float = 0.95,
+    seed: int = 0,
+) -> dict[str, float]:
+    """Is A better than B on the *same* samples?
+
+    Resamples sample indices once per replicate and evaluates both models on that same
+    resample, so per-sample difficulty cancels. Two separately-computed CIs that overlap say
+    nothing about whether A beats B; this does.
+    Returns MAE_B - MAE_A (positive = A better), its CI, the relative difference, and the
+    fraction of replicates in which A is better.
+    """
+    rng = np.random.default_rng(seed)
+    err_a, err_b = np.abs(y - p_a), np.abs(y - p_b)
+    idx = rng.integers(0, len(y), size=(n_boot, len(y)))
+    diffs = err_b[idx].mean(axis=1) - err_a[idx].mean(axis=1)
+    a = (1 - level) / 2
+    d = float(err_b.mean() - err_a.mean())
+    return {
+        "delta": d,
+        "lo": float(np.quantile(diffs, a)),
+        "hi": float(np.quantile(diffs, 1 - a)),
+        "rel": d / float(err_b.mean()),
+        "frac_a_better": float((diffs > 0).mean()),
+    }
+
+
 def learning_curve(
     probe: str,
     X: np.ndarray,

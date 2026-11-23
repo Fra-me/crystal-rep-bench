@@ -23,6 +23,7 @@ from sklearn.exceptions import ConvergenceWarning
 from crystalrep.config import RESULTS, data_config, load_yaml
 from crystalrep.features import load_features, load_task
 from crystalrep.probes import bootstrap_ci, cross_validate, learning_curve, mae
+from crystalrep.results import migrate_results
 from crystalrep.splits import make_splits
 
 PROBE_FIELDS = [
@@ -60,6 +61,7 @@ def main() -> None:
 
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / "oof").mkdir(exist_ok=True)
+    migrate_results()
     probes_csv, lc_csv = RESULTS / "probes.csv", RESULTS / "learning_curves.csv"
     done = _done(probes_csv, ["task", "rep", "pooling", "probe", "split"])
     done_lc = _done(lc_csv, ["task", "rep", "pooling"])
@@ -67,18 +69,19 @@ def main() -> None:
 
     for task in args.tasks:
         data = load_task(task)
-        cf = cfg["cluster_features"]
-        splits = {
-            s: make_splits(
-                s,
+        splits = {}
+        for s, spec in cfg["splits"].items():
+            space = spec.get("space")
+            splits[s] = make_splits(
+                spec["kind"],
                 len(data.y),
                 chemsys=data.chemsys,
-                cluster_features=load_features(cf["name"], task, cf["pooling"]),
+                cluster_features=(
+                    load_features(space["name"], task, space["pooling"]) if space else None
+                ),
                 n_splits=k,
                 seed=seed,
             )
-            for s in cfg["splits"]
-        }
         print(f"\n=== {task}: n={len(data.y)} ===")
 
         for rep in cfg["representations"]:
