@@ -28,6 +28,10 @@ def build_calculator(kind: str, params: dict[str, Any], device: str = "cpu"):
         from orb_models.forcefield.inference.calculator import ORBCalculator
 
         loader = getattr(pretrained, params.get("checkpoint", "orb_v3_conservative_inf_omat"))
-        model, adapter = loader(device=device, precision=params.get("precision", "float32-high"))
+        # compile=False: on CPU torch.compile keeps recompiling as graph sizes change during a
+        # relaxation (hits the recompile limit) and ends up slower than eager mode.
+        model, adapter = loader(
+            device=device, precision=params.get("precision", "float32-high"), compile=False
+        )
         return ORBCalculator(model, adapter, edge_method="knn_scipy", device=device)
     raise ValueError(f"unknown calculator kind {kind!r}")

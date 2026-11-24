@@ -43,8 +43,8 @@ def _load_dft() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _load_model(name: str) -> pd.DataFrame | None:
-    path = RESULTS / "lpsco" / f"{name}.jsonl.gz"
+def _load_model(name: str, fmax: float) -> pd.DataFrame | None:
+    path = RESULTS / "lpsco" / f"{name}__fmax{fmax:g}.jsonl.gz"
     if not path.exists():
         return None
     with gzip.open(path, "rt") as fh:
@@ -96,7 +96,7 @@ def main() -> None:
     dft["ef_dft"] = _ef(dft, "e_dft")
     out_rows, merged_all = [], []
     for name in cfg["models"]:
-        res = _load_model(name)
+        res = _load_model(name, cfg["relax"]["fmax"])
         if res is None:
             print(f"(no results for {name} yet)")
             continue

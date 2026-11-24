@@ -8,7 +8,9 @@ Run from the model's own environment (configs/lpsco.yaml -> models -> env):
 
 Per structure it records the single-point energy of the *initial* POSCAR (zero-shot, no
 relaxation) and the relaxed energy, steps, convergence and volume change.
-Output: results/lpsco/<model>.jsonl.gz
+Output: results/lpsco/<model>__fmax<fmax>.jsonl.gz  (settings in the name: runs never mix)
+
+    --benchmark N --fmax 0.02   relax N random doped structures, print energies, write nothing
 """
 
 from __future__ import annotations
@@ -53,6 +55,8 @@ def main() -> None:
     ap.add_argument("--model", required=True, choices=list(cfg["models"]))
     ap.add_argument("--threads", type=int, default=None, help="torch CPU threads")
     ap.add_argument("--benchmark", type=int, default=None, help="relax N structures, write nothing")
+    ap.add_argument("--fmax", type=float, default=None, help="override configs/lpsco.yaml")
+    ap.add_argument("--max-steps", type=int, default=None)
     args = ap.parse_args()
 
     import torch
@@ -61,35 +65,41 @@ def main() -> None:
         torch.set_num_threads(args.threads)
     m = cfg["models"][args.model]
     calc = build_calculator(m["kind"], m["params"])
-    rcfg = cfg["relax"]
+    fmax = args.fmax or cfg["relax"]["fmax"]
+    max_steps = args.max_steps or cfg["relax"]["max_steps"]
 
-    out = RESULTS / "lpsco" / f"{args.model}.jsonl.gz"
+    out = RESULTS / "lpsco" / f"{args.model}__fmax{fmax:g}.jsonl.gz"
     out.parent.mkdir(parents=True, exist_ok=True)
     done = set()
     if out.exists() and not args.benchmark:
         with gzip.open(out, "rt") as fh:
             done = {json.loads(line)["id"] for line in fh}
 
+    import random
+
     recs = [r for r in iter_records(DATA / "lpsco" / "lpsco.jsonl.gz") if r["id"] not in done]
-    # End members first: every formation energy depends on them.
-    recs.sort(key=lambda r: (r["x"] not in (0.0, 1.0), r["disorder"], r["x"]))
-    if args.benchmark:
-        recs = recs[2 : 2 + args.benchmark]  # skip end members: typical doped structures
-    print(f"{args.model}: {len(done)} done, {len(recs)} to relax")
+    ends = [r for r in recs if r["x"] in (0.0, 1.0)]
+    doped = [r for r in recs if r["x"] not in (0.0, 1.0)]
+    # End members first (every formation energy depends on them), then a fixed random order,
+    # so a run stopped early still covers all compositions and disorder levels evenly.
+    random.Random(0).shuffle(doped)
+    recs = doped[: args.benchmark] if args.benchmark else ends + doped
+    print(
+        f"{args.model}: {len(done)} done, {len(recs)} to relax (fmax={fmax}, max_steps={max_steps})"
+    )
 
     t_start = time.time()
     for k, r in enumerate(recs, 1):
         t0 = time.time()
-        res = relax_one(
-            AseAtomsAdaptor.get_atoms(r["structure"]), calc, rcfg["fmax"], rcfg["max_steps"]
-        )
-        res.update(id=r["id"], seconds=round(time.time() - t0, 1))
+        res = relax_one(AseAtomsAdaptor.get_atoms(r["structure"]), calc, fmax, max_steps)
+        res.update(id=r["id"], seconds=round(time.time() - t0, 1), fmax=fmax)
         if not args.benchmark:
             with gzip.open(out, "at") as fh:  # append one line per structure: crash-safe
                 fh.write(json.dumps(res) + "\n")
         eta = (time.time() - t_start) / k * (len(recs) - k) / 3600
         print(f"[{k}/{len(recs)}] {r['id']:45s} {res['steps']:3d} steps "
-              f"{'ok ' if res['converged'] else 'NC '} {res['seconds']:6.1f}s  ETA {eta:.1f} h")  # fmt: skip
+              f"{'ok ' if res['converged'] else 'NC '} {res['seconds']:6.1f}s  "
+              f"E={res['e_relaxed']:.4f} eV  ETA {eta:.1f} h")  # fmt: skip
 
 
 if __name__ == "__main__":

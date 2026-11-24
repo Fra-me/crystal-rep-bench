@@ -14,12 +14,12 @@ x0_poscars:               # undoped end members (x = 0), one per disorder level
 # Relaxation protocol mirrors the DFT one (ISIF=3): positions and cell, from the same initial
 # POSCAR. Each model's formation energies use that model's own relaxed end members.
 relax:
-  fmax: 0.02              # eV/Å, on forces and (via FrechetCellFilter) stress
-  max_steps: 500
+  fmax: 0.05              # eV/Å; validated against 0.02 (see README)
+  max_steps: 400
   optimizer: FIRE
 
 models:
-  mace_mp_small:   {env: mace,   kind: mace,   params: {model: small, default_dtype: float64}}
+  mace_mp_small:   {env: mace,   kind: mace,   params: {model: small, default_dtype: float32}}
   chgnet:          {env: chgnet, kind: chgnet, params: {model_name: "0.3.0"}}
   # The conservative Orb variant: forces/stress are energy gradients, as relaxation needs.
   orb_v3_cons_omat: {env: orb,   kind: orb,    params: {checkpoint: orb_v3_conservative_inf_omat, precision: float32-high}}
