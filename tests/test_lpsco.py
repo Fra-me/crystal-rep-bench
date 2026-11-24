@@ -82,3 +82,23 @@ def test_build_mini_tree(tmp_path):
     assert got["0.05/50-16e_50-4a"].site_counts == {"16e": 1, "4d": 0, "4a": 1}
     reasons = {r.csv_path: r.issue for r in bad}
     assert "superseded" in reasons["0.025/16e/1"] and "missing folder" in reasons["0.05/16e/9"]
+
+
+def test_build_handles_disk_typos_and_poscar_vasp(tmp_path):
+    geo = tmp_path / "GeomOpt"
+    (tmp_path / "E.csv").write_text(
+        "Path,Energy (eV),\n0,-10.0\n0.025/81-16e_19_4a/1,-11.0,\n0.025/16e/3,-11.1,\n1,-20.0,\n"
+    )
+    for rel, n in [
+        ("0.025/81-16e_19_4a/1.vasp", 1),
+        ("0.025/16e/3/POSCAR.vasp", 1),
+        ("1/1.vasp", 40),
+    ]:
+        p = geo / "OX_in_62.5dis" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _poscar(n).to(filename=str(p), fmt="poscar")
+    x0 = tmp_path / "x0.vasp"
+    _poscar(0).to(filename=str(x0), fmt="poscar")
+    good, bad = build(geo, {"62.5": tmp_path / "E.csv"}, {"62.5": x0})
+    assert not bad, [(r.csv_path, r.issue) for r in bad]
+    assert {r.csv_path for r in good} == {"0", "0.025/81-16e_19_4a/1", "0.025/16e/3", "1"}

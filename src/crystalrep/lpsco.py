@@ -41,10 +41,11 @@ class Row:
     disorder: str
     csv_path: str
     x: float
-    sites: str | None  # None for end members
+    sites: str | None  # None for end members; typos normalised ("81-16e_19_4a" -> "...19-4a")
     cfg: str | None  # as written in the CSV (may include rerun suffix)
     energy: float
     cfg_base: str | None = None
+    sites_raw: str | None = None  # as written in the CSV (folders on disk may share the typo)
     poscar: Path | None = None
     issue: str | None = None
     site_counts: dict = field(default_factory=dict)
@@ -92,9 +93,10 @@ def read_energy_csv(path: Path, disorder: str) -> list[Row]:
             key, energy = rec[0].strip(), float(rec[1])
             parts = key.split("/")
             x = float(parts[0])
-            sites = normalise_sites(parts[1]) if len(parts) > 1 else None
+            raw = parts[1] if len(parts) > 1 else None
+            sites = normalise_sites(raw) if raw else None
             cfg = parts[2] if len(parts) > 2 else None
-            rows.append(Row(disorder, key, x, sites, cfg, energy))
+            rows.append(Row(disorder, key, x, sites, cfg, energy, sites_raw=raw))
     return rows
 
 
@@ -113,15 +115,19 @@ def resolve_poscar(geomopt: Path, row: Row) -> tuple[Path | None, str | None]:
         folder = geomopt / f"OX_in_{row.disorder}dis" / _x_dir(row.x)
         files = _structure_files(folder)
         return (files[0], None) if len(files) == 1 else (None, f"{len(files)} POSCARs in {folder}")
-    folder = geomopt / f"OX_in_{row.disorder}dis" / _x_dir(row.x) / row.sites
-    if not folder.is_dir():
-        return None, f"missing folder {folder}"
+    x_dir = geomopt / f"OX_in_{row.disorder}dis" / _x_dir(row.x)
+    # Folder names may carry the same typo as the CSV: try the name as written first.
+    folder = next((x_dir / n for n in (row.sites_raw, row.sites) if (x_dir / n).is_dir()), None)
+    if folder is None:
+        return None, f"missing folder {x_dir / row.sites}"
     if row.cfg is None:  # single configuration of this kind, no numbering
         files = _structure_files(folder)
         return (files[0], None) if len(files) == 1 else (None, f"{len(files)} POSCARs, expected 1")
     base = config_base(row.cfg)
-    for cand in (folder / f"{base}.vasp", folder / base / "POSCAR", folder / f"{row.cfg}.vasp",
-                 folder / row.cfg / "POSCAR"):  # fmt: skip
+    candidates = [folder / f"{base}.vasp", folder / f"{row.cfg}.vasp"]
+    for sub in (base, row.cfg):  # "<cfg>/POSCAR" or "<cfg>/POSCAR.vasp" (62.5% layout)
+        candidates += [folder / sub / "POSCAR", folder / sub / "POSCAR.vasp"]
+    for cand in candidates:
         if cand.is_file():
             return cand, None
     return None, f"no POSCAR for configuration {base!r} in {folder}"

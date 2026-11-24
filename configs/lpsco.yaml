@@ -7,9 +7,9 @@ energy_csvs:              # one CSV per disorder level, rows "<x>/<sites>/<cfg>,
   "37.5": data/lpsco/E_37.5.csv
   "62.5": data/lpsco/E_62.5.csv
 x0_poscars:               # undoped end members (x = 0), one per disorder level
-  "12.5": null            # TODO: path to POSCAR
-  "37.5": null
-  "62.5": null
+  "12.5": /path/to/local
+  "37.5": /path/to/local
+  "62.5": /path/to/local
 
 # Relaxation protocol mirrors the DFT one (ISIF=3): positions and cell, from the same initial
 # POSCAR. Each model's formation energies use that model's own relaxed end members.
