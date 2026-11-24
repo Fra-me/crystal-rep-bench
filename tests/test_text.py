@@ -66,3 +66,16 @@ def test_make_variant_cleans_and_masks():
     assert "np.int64" not in make_variant(rec, "full")
     assert make_variant(rec, "masked").startswith("[FORMULA] is Halite")
     assert "Halite" not in make_variant(rec, "masked_proto")
+
+
+def test_mask_numbers_keeps_topology():
+    from crystalrep.data.text import NUMBER_TOKEN, make_variant, mask_numbers
+
+    t = "[ELEMENT] is bonded in a 6-coordinate geometry. Bond lengths range from 2.01-2.45 Å. Tilt angles are 45°. Oriented (0, 0, 1)."
+    m = mask_numbers(t)
+    assert "2.01" not in m and "2.45" not in m and "45°" not in m
+    assert m.count(NUMBER_TOKEN) == 3
+    assert "6-coordinate" in m and "(0, 0, 1)" in m
+    rec = {"text": "x", "text_masked": "[FORMULA] is Halite structured. Lengths are 2.82 Å."}
+    v = make_variant(rec, "masked_proto_num")
+    assert "Halite" not in v and "2.82" not in v

@@ -85,7 +85,7 @@ def main() -> None:
                     row = {
                         "struct": rep["name"], "pooling": rep["pooling"], "variant": variant,
                         "split": split, "seed": seed, "n_train": len(tr), "n_test": len(te),
-                        **info, "temperature": float(1 / model.logit_scale.exp()),
+                        **info, "temperature": float(1 / model.logit_scale.detach().exp()),
                         **{k: round(v, 5) for k, v in m.items()},
                         "seconds": round(time.time() - t0, 1),
                     }  # fmt: skip

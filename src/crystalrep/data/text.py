@@ -110,7 +110,18 @@ PROTOTYPE_TOKEN = "[PROTOTYPE]"
 # robocrys: "X is Halite, Rock Salt structured", "X is Spinel-like structured", "... -derived ..."
 _PROTOTYPE_RE = re.compile(r"\bis ([^.]+?)(?:-like|-derived)? structured\b")
 
-VARIANTS = ("full", "masked", "masked_proto")
+NUMBER_TOKEN = "[NUM]"
+# Distances and angles: decimals ("2.82 Å", "2.01-2.45 Å") and degrees ("45°"). Integers that
+# carry topology ("6-coordinate", "(0, 0, 1)") are kept.
+_DECIMAL_RE = re.compile(r"\d+\.\d+")
+_DEGREE_RE = re.compile(r"\d+(?=\s*°)")
+
+VARIANTS = ("full", "masked", "masked_proto", "masked_proto_num")
+
+
+def mask_numbers(text: str) -> str:
+    """Replace distances and angles with a placeholder; keep coordination numbers."""
+    return _DEGREE_RE.sub(NUMBER_TOKEN, _DECIMAL_RE.sub(NUMBER_TOKEN, text))
 
 
 def mask_prototype(text: str) -> str:
@@ -119,13 +130,16 @@ def mask_prototype(text: str) -> str:
 
 
 def make_variant(record: dict, variant: str) -> str:
-    """full: as generated; masked: formulas/elements hidden; masked_proto: + prototype hidden."""
+    """full: as generated; masked: formulas/elements hidden; masked_proto: + prototype hidden;
+    masked_proto_num: + distances/angles hidden (only topology and coordination left)."""
     if variant == "full":
         return clean_text(record["text"])
     if variant == "masked":
         return clean_text(record["text_masked"])
     if variant == "masked_proto":
         return mask_prototype(clean_text(record["text_masked"]))
+    if variant == "masked_proto_num":
+        return mask_numbers(mask_prototype(clean_text(record["text_masked"])))
     raise ValueError(f"unknown text variant {variant!r}")
 
 

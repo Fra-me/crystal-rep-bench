@@ -1,7 +1,11 @@
-"""Module 1 headline table from results/align.csv.  [analysis env]
+"""Module 1 headline tables from results/align.csv.  [analysis env]
 
-Rows: structure representation. Columns: text variant. Cells: text->structure Recall@1
-(mean ± std over seeds) on a fixed pool, plus the drop when chemistry is masked.
+    python scripts/summarize_align.py                 # text->structure Recall@1
+    python scripts/summarize_align.py --metric t2s_MRR
+
+Per split: mean ± std over seeds for each (structure rep, text variant), then the fraction of
+the full-text score that survives each masking step ("kept"). A representation whose score
+survives masking aligns through structure; one whose score vanishes aligned through chemistry.
 """
 
 from __future__ import annotations
@@ -12,7 +16,12 @@ import pandas as pd
 
 from crystalrep.config import RESULTS
 
-VARIANTS = ["full", "masked", "masked_proto"]
+VARIANTS = ["full", "masked", "masked_proto", "masked_proto_num"]
+KEPT = {
+    "masked": "kept -chem",
+    "masked_proto": "kept -chem-proto",
+    "masked_proto_num": "kept -chem-proto-num",
+}
 
 
 def main() -> None:
@@ -21,28 +30,23 @@ def main() -> None:
     args = ap.parse_args()
     df = pd.read_csv(RESULTS / "align.csv")
     df["rep"] = df["struct"] + " [" + df["pooling"] + "]"
-    chance = df["chance_R@1"].iloc[0]
-    pd.set_option("display.width", 220)
+    pd.set_option("display.width", 250)
 
     for split in [s for s in ["random", "cluster"] if s in set(df.split)]:
         d = df[df.split == split]
-        g = d.groupby(["rep", "variant"])[args.metric].agg(["mean", "std", "count"]).reset_index()
-        cell = g.apply(
-            lambda r: f"{r['mean']:.3f} ± {0 if pd.isna(r['std']) else r['std']:.3f}", axis=1
-        )
-        tab = g.assign(cell=cell).pivot(index="rep", columns="variant", values="cell")
-        tab = tab[[v for v in VARIANTS if v in tab.columns]]
-        means = g.pivot(index="rep", columns="variant", values="mean")
-        if {"full", "masked"} <= set(means.columns):
-            tab["kept after masking chemistry"] = (means["masked"] / means["full"]).map(
-                "{:.0%}".format
-            )
-        if {"masked", "masked_proto"} <= set(means.columns):
-            tab["kept after also masking prototype"] = (means["masked_proto"] / means["full"]).map(
-                "{:.0%}".format
-            )
-        tab = tab.loc[means["full"].sort_values(ascending=False).index] if "full" in means else tab
-        print(f"\n### {args.metric}, {split} split (chance = {chance:.3f})\n")
+        g = d.groupby(["rep", "variant"])[args.metric].agg(["mean", "std"]).reset_index()
+        g["std"] = g["std"].fillna(0.0)
+        g["cell"] = g["mean"].map("{:.3f}".format) + " ± " + g["std"].map("{:.3f}".format)
+        variants = [v for v in VARIANTS if v in set(g.variant)]
+        tab = g.pivot(index="rep", columns="variant", values="cell")[variants]
+        means = g.pivot(index="rep", columns="variant", values="mean")[variants]
+        if "full" in means:
+            for v, label in KEPT.items():
+                if v in means:
+                    tab[label] = (means[v] / means["full"]).map("{:.0%}".format)
+            tab = tab.loc[means["full"].sort_values(ascending=False).index]
+        chance = d["chance_R@1"].iloc[0]
+        print(f"\n### {args.metric}, {split} split (chance R@1 = {chance:.4f})\n")
         print(tab.to_string())
 
 

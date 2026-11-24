@@ -131,6 +131,7 @@ structural understanding. Three text variants separate these:
 | `full` | *Sr2Mg1 is Molybdenite structured and crystallizes in the hexagonal P6_3/mmc space group…* |
 | `masked` | *[FORMULA] is Molybdenite structured … [ELEMENT] is bonded to three equivalent [ELEMENT] atoms…* |
 | `masked_proto` | *[FORMULA] is [PROTOTYPE] structured …* |
+| `masked_proto_num` | *… All [ELEMENT]-[ELEMENT] bond lengths are [NUM] Å.* (only topology and coordination left) |
 
 Magpie (composition only) and geometry-only SOAP bracket the two shortcuts. Retrieval is
 measured on fixed pools of 1,000 held-out structures (chance Recall@1 = 0.1%), averaged over

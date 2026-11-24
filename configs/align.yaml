@@ -10,8 +10,9 @@ structure_reps:
   - {name: magpie,             pooling: mean}
   - {name: soap_geom,          pooling: mean_std}
 
-# Text side: full description, chemistry masked, chemistry + prototype name masked.
-text_variants: [full, masked, masked_proto]
+# Text side: full description; chemistry masked; + prototype name masked; + distances and
+# angles masked (bond lengths leak chemistry: a 1.6 Å bond is not a 2.8 Å bond).
+text_variants: [full, masked, masked_proto, masked_proto_num]
 
 splits: [random, cluster]   # cluster = whole SOAP+Magpie k-means clusters held out as test
 seeds: [0, 1, 2]
