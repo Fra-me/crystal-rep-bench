@@ -39,3 +39,30 @@ def test_masks_bare_symbols_and_bonds():
         assert sym not in m, (sym, m)
     assert m.startswith(ELEMENT_TOKEN + " is bonded to six equivalent " + ELEMENT_TOKEN + " atoms")
     assert "2.82 Å" in m
+
+
+def test_mask_prototype_variants():
+    from crystalrep.data.text import PROTOTYPE_TOKEN, mask_prototype
+
+    for t in [
+        "[FORMULA] is Molybdenite structured and crystallizes in the hexagonal P6_3/mmc space group.",
+        "[FORMULA] is Halite, Rock Salt structured and crystallizes in the cubic Fm-3m space group.",
+        "[FORMULA] is Spinel-like structured and crystallizes in the cubic Fd-3m space group.",
+        "[FORMULA] is beta Vanadium nitride-derived structured and crystallizes in ...",
+    ]:
+        m = mask_prototype(t)
+        assert m.startswith(f"[FORMULA] is {PROTOTYPE_TOKEN} structured"), m
+    plain = "[FORMULA] crystallizes in the cubic Fm-3m space group."
+    assert mask_prototype(plain) == plain
+
+
+def test_make_variant_cleans_and_masks():
+    from crystalrep.data.text import make_variant
+
+    rec = {
+        "text": "NaCl is Halite structured. Oriented (np.int64(0), np.int64(0), np.int64(1)).",
+        "text_masked": "[FORMULA] is Halite structured. Oriented (np.int64(0), np.int64(0), np.int64(1)).",
+    }
+    assert "np.int64" not in make_variant(rec, "full")
+    assert make_variant(rec, "masked").startswith("[FORMULA] is Halite")
+    assert "Halite" not in make_variant(rec, "masked_proto")

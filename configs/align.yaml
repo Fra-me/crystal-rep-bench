@@ -1,0 +1,33 @@
+# Module 1: structure <-> text alignment on mp_gap (the task with generated descriptions).
+task: mp_gap
+text_model: null            # null = the only cached text encoder; or e.g. "matscibert"
+
+# Structure side. magpie = composition only, soap_geom = geometry only: they bracket what an
+# alignment can exploit (formula shortcut vs. genuine structure).
+structure_reps:
+  - {name: orb_v3_direct_omat, pooling: mean_std}
+  - {name: mace_mp_small,      pooling: mean_std}
+  - {name: magpie,             pooling: mean}
+  - {name: soap_geom,          pooling: mean_std}
+
+# Text side: full description, chemistry masked, chemistry + prototype name masked.
+text_variants: [full, masked, masked_proto]
+
+splits: [random, cluster]   # cluster = whole SOAP+Magpie k-means clusters held out as test
+seeds: [0, 1, 2]
+
+retrieval: {pool_size: 1000, n_pools: 5}
+
+train:
+  hidden: 512
+  out_dim: 256
+  dropout: 0.1
+  lr: 0.001
+  weight_decay: 0.0001
+  batch_size: 256
+  max_epochs: 200
+  patience: 15
+  init_temperature: 0.07
+
+# Projection heads + standardisers are saved for these runs (used by query_demo.py).
+save_models_for_seed: 0

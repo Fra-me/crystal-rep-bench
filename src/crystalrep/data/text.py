@@ -103,3 +103,43 @@ def describe_record(rec: dict) -> tuple[str, dict | None, str | None]:
         return rec["id"], {"text": text, "text_masked": mask_chemistry(text)}, None
     except Exception as exc:  # robocrys fails on some exotic structures; record and move on
         return rec["id"], None, f"{type(exc).__name__}: {exc}"
+
+
+# -- text variants used in Module 1 ---------------------------------------------------------
+PROTOTYPE_TOKEN = "[PROTOTYPE]"
+# robocrys: "X is Halite, Rock Salt structured", "X is Spinel-like structured", "... -derived ..."
+_PROTOTYPE_RE = re.compile(r"\bis ([^.]+?)(?:-like|-derived)? structured\b")
+
+VARIANTS = ("full", "masked", "masked_proto")
+
+
+def mask_prototype(text: str) -> str:
+    """Replace the mineral / prototype name ("Molybdenite structured") with a placeholder."""
+    return _PROTOTYPE_RE.sub(f"is {PROTOTYPE_TOKEN} structured", text)
+
+
+def make_variant(record: dict, variant: str) -> str:
+    """full: as generated; masked: formulas/elements hidden; masked_proto: + prototype hidden."""
+    if variant == "full":
+        return clean_text(record["text"])
+    if variant == "masked":
+        return clean_text(record["text_masked"])
+    if variant == "masked_proto":
+        return mask_prototype(clean_text(record["text_masked"]))
+    raise ValueError(f"unknown text variant {variant!r}")
+
+
+def load_texts(task: str, variant: str) -> tuple[list[str], list[str]]:
+    """(ids, texts) for every structure with a generated description."""
+    import gzip
+    import json
+
+    from ..config import TEXTS
+
+    ids, texts = [], []
+    with gzip.open(TEXTS / task / "texts.jsonl.gz", "rt") as fh:
+        for line in fh:
+            rec = json.loads(line)
+            ids.append(rec["id"])
+            texts.append(make_variant(rec, variant))
+    return ids, texts

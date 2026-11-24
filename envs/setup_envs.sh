@@ -20,7 +20,7 @@ for name in "${ENVS[@]}"; do
   echo "==> ${name} (${venv})"
   uv venv --python "${PY}" "${venv}"
   if [ "${name}" = "analysis" ]; then
-    uv pip install --python "${venv}/bin/python" -e ".[analysis,dev]"
+    uv pip install --python "${venv}/bin/python" -e ".[analysis,align,dev]"
   else
     uv pip install --python "${venv}/bin/python" -e ".[${name}]"
   fi

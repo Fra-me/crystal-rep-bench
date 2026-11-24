@@ -110,6 +110,32 @@ built in*, which handicaps representations close to that space. A single cluster
 therefore quietly favours some representations over others. We build it in three spaces and
 report whether conclusions survive the choice (`summarize_probes.py`, ranking table).
 
+### Module 1 — structure ↔ text alignment
+
+```bash
+$A scripts/embed_texts.py                 # MatSciBERT embeddings of 3 text variants (~15-20 min, MPS)
+$A scripts/train_align.py                 # 4 structure reps x 3 text variants x 2 splits x 3 seeds
+$A scripts/summarize_align.py             # Recall@1 table + how much survives masking
+$A scripts/query_demo.py "layered structure with edge-sharing octahedra"
+```
+
+A CLIP-style model aligns frozen structure embeddings with frozen MatSciBERT embeddings of
+Robocrystallographer descriptions; only two small projection heads and a temperature are
+trained (symmetric InfoNCE, early stopping on validation loss). The point is not the retrieval
+score itself but **what the alignment relies on**. Descriptions contain the chemical formula and
+often a prototype name ("Molybdenite structured"), both of which allow alignment without any
+structural understanding. Three text variants separate these:
+
+| Variant | Example |
+|---|---|
+| `full` | *Sr2Mg1 is Molybdenite structured and crystallizes in the hexagonal P6_3/mmc space group…* |
+| `masked` | *[FORMULA] is Molybdenite structured … [ELEMENT] is bonded to three equivalent [ELEMENT] atoms…* |
+| `masked_proto` | *[FORMULA] is [PROTOTYPE] structured …* |
+
+Magpie (composition only) and geometry-only SOAP bracket the two shortcuts. Retrieval is
+measured on fixed pools of 1,000 held-out structures (chance Recall@1 = 0.1%), averaged over
+5 pools and 3 seeds, on a random and a leave-cluster-out split.
+
 ## Tasks
 
 | Task | N | Target | Kind |
@@ -128,7 +154,7 @@ Structures with more than 200 atoms are dropped to keep everything laptop-sized;
 - [x] Module 2 — probes, learning curves, bootstrap CIs (code; results pending)
 - [x] Module 3a — random / chemical-system / cluster splits in three descriptor spaces; paired bootstrap
 - [ ] Module 3b — argyrodite OOD case study
-- [ ] Module 1 — structure ↔ text contrastive alignment, formula-masking ablation
+- [x] Module 1 — structure ↔ text contrastive alignment, formula/prototype-masking ablations (code; results pending)
 
 ## License
 

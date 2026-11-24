@@ -17,3 +17,5 @@ logs/
 data/lpsco/
 results/oof/
 results_v*/
+results/align_models/
+logs_*.txt

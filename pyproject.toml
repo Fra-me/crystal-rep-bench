@@ -34,6 +34,8 @@ analysis = [
     "robocrys>=0.2.13",
     "dscribe>=2.1",
 ]
+# Module 1 (text encoder + alignment heads); installed into the analysis environment.
+align = ["torch>=2.5", "transformers>=4.45"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]

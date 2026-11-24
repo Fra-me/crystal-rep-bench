@@ -69,6 +69,26 @@ def _load_one(encoder: str, task: str, pooling: str) -> tuple[np.ndarray, np.nda
     return ids, X.astype(np.float32)
 
 
+def load_text_features(
+    task: str, variant: str, model: str | None = None
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """(ids, X, meta) of cached text embeddings for one text variant; meta names the encoder."""
+    import json
+
+    from .config import CACHE
+
+    pattern = f"{model or '*'}-????????/{task}/{variant}/embeddings.npz"
+    hits = sorted((CACHE / "text_embeddings").glob(pattern))
+    if len(hits) != 1:
+        raise RuntimeError(
+            f"Expected one text-embedding cache for {task}/{variant} (model={model}), found "
+            f"{[str(h) for h in hits]}. Pass model= to choose."
+        )
+    meta = json.loads((hits[0].parent / "meta.json").read_text())
+    with np.load(hits[0]) as f:
+        return f["ids"], f["mean"].astype(np.float32), meta
+
+
 def load_features(spec: str, task: str, pooling: str = "mean") -> np.ndarray:
     """Feature matrix aligned row-by-row with `load_task(task).ids`."""
     data = load_task(task)
