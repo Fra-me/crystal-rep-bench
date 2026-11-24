@@ -2,7 +2,8 @@
 
     python scripts/embed_texts.py                                   # MatSciBERT, all 3 variants
     python scripts/embed_texts.py --variants full --limit 200       # quick test
-    python scripts/embed_texts.py --model sentence-transformers/all-MiniLM-L6-v2 --max-length 256
+    python scripts/embed_texts.py --subset 10000 --dtype float16    # faster: 10k structures, fp16
+    python scripts/embed_texts.py --benchmark                       # time devices/dtypes, write nothing
 
 Output: cache/text_embeddings/<model>-<hash>/<task>/<variant>/embeddings.npz  (ids, mean)
 """
@@ -13,6 +14,7 @@ import argparse
 import json
 import time
 
+import numpy as np
 from tqdm import tqdm
 
 from crystalrep.config import CACHE
@@ -31,15 +33,25 @@ def main() -> None:
     ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--device", default=None, help="mps | cpu (default: mps if available)")
-    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--dtype", default="float32", choices=["float32", "float16"])
+    ap.add_argument("--subset", type=int, default=None, help="random subset of N structures")
+    ap.add_argument("--limit", type=int, default=None, help="first N only (testing)")
+    ap.add_argument("--benchmark", action="store_true")
     args = ap.parse_args()
 
-    enc = TextEncoder(args.model, args.max_length, args.device)
+    if args.benchmark:
+        return benchmark(args)
+
+    enc = TextEncoder(args.model, args.max_length, args.device, args.dtype)
     key = enc.cache_key()
     print(f"text encoder={args.model}  cache_key={key}")
 
     for variant in args.variants:
         ids, texts = load_texts(args.task, variant)
+        if args.subset and args.subset < len(ids):
+            # Same seeded subset for every variant, so the three variants stay paired.
+            keep = np.sort(np.random.default_rng(0).choice(len(ids), args.subset, replace=False))
+            ids, texts = [ids[i] for i in keep], [texts[i] for i in keep]
         if args.limit:
             ids, texts = ids[: args.limit], texts[: args.limit]
         root = TEXT_EMB / key / args.task / variant
@@ -65,8 +77,32 @@ def main() -> None:
         }
         (root / "stats.json").write_text(json.dumps(stats, indent=2))
         frac = enc.n_truncated / max(enc.n_seen, 1)
+        rate = len(todo) / max(time.time() - t0, 1e-9)
         print(
-            f"[{variant}] {len(todo)} new, {frac:.1%} truncated at {args.max_length} tokens -> {out}"
+            f"[{variant}] {len(todo)} new on {enc.device}/{args.dtype} ({rate:.1f} texts/s), "
+            f"{frac:.1%} truncated at {args.max_length} tokens -> {out}"
+        )
+
+
+def benchmark(args) -> None:
+    """Time 3 batches of the *longest* texts on each device/dtype. Writes nothing."""
+    import torch
+
+    _, texts = load_texts(args.task, "full")
+    texts = sorted(texts, key=len)[-3 * args.batch_size :]  # worst case: long texts
+    combos = [("cpu", "float32")]
+    if torch.backends.mps.is_available():
+        combos += [("mps", "float32"), ("mps", "float16")]
+    for device, dtype in combos:
+        enc = TextEncoder(args.model, args.max_length, device, dtype)
+        enc.embed(texts[: args.batch_size])  # warm-up (loading, kernel compilation)
+        t0 = time.time()
+        for s in range(0, len(texts), args.batch_size):
+            enc.embed(texts[s : s + args.batch_size])
+        rate = len(texts) / (time.time() - t0)
+        print(
+            f"{device:4s} {dtype:8s}: {rate:6.1f} texts/s on the longest texts "
+            f"-> at most ~{30000 / rate / 60:.0f} min for 3 variants x 10k"
         )
 
 

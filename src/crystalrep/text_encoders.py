@@ -25,11 +25,16 @@ def default_device() -> str:
 
 class TextEncoder:
     def __init__(
-        self, model: str = DEFAULT_MODEL, max_length: int = 512, device: str | None = None
+        self,
+        model: str = DEFAULT_MODEL,
+        max_length: int = 512,
+        device: str | None = None,
+        dtype: str = "float32",
     ):
         self.model_name = model
         self.max_length = max_length
         self.device = device
+        self.dtype = dtype
         self._loaded = False
         self.n_truncated = 0
         self.n_seen = 0
@@ -44,6 +49,7 @@ class TextEncoder:
             "encoder": self.model_name,
             "max_length": self.max_length,
             "pooling": "mean",
+            "dtype": self.dtype,
             "transformers": version("transformers"),
         }
 
@@ -60,6 +66,8 @@ class TextEncoder:
         self.device = self.device or default_device()
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         self.model = AutoModel.from_pretrained(self.model_name).to(self.device).eval()
+        if self.dtype == "float16":
+            self.model = self.model.half()
         self._loaded = True
 
     def embed(self, texts: list[str]) -> np.ndarray:
