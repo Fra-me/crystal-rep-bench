@@ -8,7 +8,7 @@ Run from the model's own environment (configs/lpsco.yaml -> models -> env):
 
 Per structure it records the single-point energy of the *initial* POSCAR (zero-shot, no
 relaxation) and the relaxed energy, steps, convergence and volume change.
-Output: results/lpsco/<model>__fmax<fmax>.jsonl.gz  (settings in the name: runs never mix)
+Output: results/lpsco/<model>__<optimizer>__fmax<fmax>.jsonl.gz  (settings in the name)
 
     --benchmark N --fmax 0.02   relax N random doped structures, print energies, write nothing
 """
@@ -30,14 +30,14 @@ from crystalrep.io import iter_records
 warnings.filterwarnings("ignore")
 
 
-def relax_one(atoms, calc, fmax: float, max_steps: int) -> dict:
+def relax_one(atoms, calc, fmax: float, max_steps: int, optimizer: str = "FIRE") -> dict:
+    from ase import optimize
     from ase.filters import FrechetCellFilter
-    from ase.optimize import FIRE
 
     atoms.calc = calc
     e_init = float(atoms.get_potential_energy())
     v0 = atoms.get_volume()
-    opt = FIRE(FrechetCellFilter(atoms), logfile=None)
+    opt = getattr(optimize, optimizer)(FrechetCellFilter(atoms), logfile=None)
     converged = bool(opt.run(fmax=fmax, steps=max_steps))
     return {
         "e_initial": e_init,
@@ -57,6 +57,7 @@ def main() -> None:
     ap.add_argument("--benchmark", type=int, default=None, help="relax N structures, write nothing")
     ap.add_argument("--fmax", type=float, default=None, help="override configs/lpsco.yaml")
     ap.add_argument("--max-steps", type=int, default=None)
+    ap.add_argument("--optimizer", default=None, choices=["FIRE", "LBFGS", "BFGS"])
     args = ap.parse_args()
 
     import torch
@@ -67,8 +68,9 @@ def main() -> None:
     calc = build_calculator(m["kind"], m["params"])
     fmax = args.fmax or cfg["relax"]["fmax"]
     max_steps = args.max_steps or cfg["relax"]["max_steps"]
+    optimizer = args.optimizer or cfg["relax"]["optimizer"]
 
-    out = RESULTS / "lpsco" / f"{args.model}__fmax{fmax:g}.jsonl.gz"
+    out = RESULTS / "lpsco" / f"{args.model}__{optimizer}__fmax{fmax:g}.jsonl.gz"
     out.parent.mkdir(parents=True, exist_ok=True)
     done = set()
     if out.exists() and not args.benchmark:
@@ -85,14 +87,14 @@ def main() -> None:
     random.Random(0).shuffle(doped)
     recs = doped[: args.benchmark] if args.benchmark else ends + doped
     print(
-        f"{args.model}: {len(done)} done, {len(recs)} to relax (fmax={fmax}, max_steps={max_steps})"
+        f"{args.model}: {len(done)} done, {len(recs)} to relax ({optimizer}, fmax={fmax}, max_steps={max_steps})"
     )
 
     t_start = time.time()
     for k, r in enumerate(recs, 1):
         t0 = time.time()
-        res = relax_one(AseAtomsAdaptor.get_atoms(r["structure"]), calc, fmax, max_steps)
-        res.update(id=r["id"], seconds=round(time.time() - t0, 1), fmax=fmax)
+        res = relax_one(AseAtomsAdaptor.get_atoms(r["structure"]), calc, fmax, max_steps, optimizer)
+        res.update(id=r["id"], seconds=round(time.time() - t0, 1), fmax=fmax, optimizer=optimizer)
         if not args.benchmark:
             with gzip.open(out, "at") as fh:  # append one line per structure: crash-safe
                 fh.write(json.dumps(res) + "\n")
