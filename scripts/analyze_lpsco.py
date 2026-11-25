@@ -90,6 +90,80 @@ def _metrics(g: pd.DataFrame, col: str) -> dict:
     }
 
 
+COLORS = {"mace_mp_small": ("MACE-MP-0", "#f47230", "s"), "chgnet": ("CHGNet", "#00b894", "D"),
+          "orb_v3_cons_omat": ("Orb v3", "#257de0", "o")}  # fmt: skip
+
+
+def plot_lpsco(df: pd.DataFrame, models: list[str]) -> None:
+    """Hulls per disorder level (DFT vs each model) and a parity plot. Private: results/lpsco/."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    ink, ink2, grid = "#191919", "#666666", "#e7e7e7"
+    disorders = sorted(df.disorder.unique(), key=float)
+    models = [m for m in models if m in set(df.model)]
+
+    fig, axes = plt.subplots(1, len(disorders), figsize=(5 * len(disorders), 4.2), squeeze=False)
+    for ax, d in zip(axes[0], disorders, strict=True):
+        ref = df[(df.disorder == d) & (df.model == models[0])]
+        ax.scatter(ref.x, ref.ef_dft, s=14, color="#c2c2c2", label="DFT configurations", zorder=1)
+        hx, hy = lower_hull(ref.x.values, ref.ef_dft.values)
+        ax.plot(hx, hy, color=ink, linewidth=2.2, label="DFT hull", zorder=3)
+        for m in models:
+            g = df[(df.disorder == d) & (df.model == m)]
+            mx, my = lower_hull(g.x.values, g.ef_relaxed.values)
+            label, c, mk = COLORS.get(m, (m, "#6a4ce2", "^"))
+            ax.plot(
+                mx,
+                my,
+                color=c,
+                linewidth=1.8,
+                marker=mk,
+                markersize=5,
+                label=f"{label} hull",
+                zorder=2,
+            )
+        ax.axhline(0, color="#c2c2c2", linewidth=0.8)
+        lowest = min(
+            ref.ef_dft.min(),
+            *(df[(df.disorder == d) & (df.model == m)].ef_relaxed.min() for m in models),
+        )
+        ax.set_ylim(1.15 * lowest, 600)  # hull region; configurations above 600 meV/f.u. clipped
+        ax.set_title(f"{d}% S/Cl disorder", loc="left", color=ink, fontsize=10)
+        ax.set_xlabel("x in Li$_6$PS$_{5-x}$O$_x$Cl", color=ink2)
+        ax.grid(True, color=grid)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    axes[0][0].set_ylabel("formation energy (meV/f.u.)", color=ink2)
+    axes[0][0].legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(RESULTS / "lpsco" / "fig_hulls.png", dpi=200)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, len(models), figsize=(4.2 * len(models), 4.2), squeeze=False)
+    for ax, m in zip(axes[0], models, strict=True):
+        g = df[(df.model == m) & (df.x > 0) & (df.x < 1)]
+        label, c, mk = COLORS.get(m, (m, "#6a4ce2", "^"))
+        ax.scatter(g.ef_dft, g.ef_relaxed, s=12, color=c, marker=mk, alpha=0.8)
+        lo, hi = (
+            np.nanmin([g.ef_dft.min(), g.ef_relaxed.min()]),
+            np.nanmax([g.ef_dft.max(), g.ef_relaxed.max()]),
+        )
+        ax.plot([lo, hi], [lo, hi], color=ink2, linewidth=1, linestyle="--")
+        mae = (g.ef_relaxed - g.ef_dft).abs().mean()
+        ax.set_title(f"{label}: MAE {mae:.0f} meV/f.u.", loc="left", color=ink, fontsize=10)
+        ax.set_xlabel("DFT formation energy (meV/f.u.)", color=ink2)
+        ax.grid(True, color=grid)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    axes[0][0].set_ylabel("MLIP formation energy (meV/f.u.)", color=ink2)
+    fig.tight_layout()
+    fig.savefig(RESULTS / "lpsco" / "fig_parity.png", dpi=200)
+    plt.close(fig)
+
+
 def main() -> None:
     cfg = load_yaml("lpsco.yaml")
     dft = _load_dft()
@@ -116,6 +190,8 @@ def main() -> None:
     (RESULTS / "lpsco").mkdir(parents=True, exist_ok=True)
     summary.to_csv(RESULTS / "lpsco" / "summary.csv", index=False)
     pd.concat(merged_all).to_csv(RESULTS / "lpsco" / "configs.csv", index=False)
+
+    plot_lpsco(pd.concat(merged_all), list(cfg["models"]))
 
     pd.set_option("display.width", 250, "display.max_columns", 30)
     pd.options.display.float_format = "{:.3f}".format

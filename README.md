@@ -1,14 +1,122 @@
 # crystal-rep-bench
 
-**How much do universal machine-learned interatomic potentials actually know about a crystal — and how do we measure it without fooling ourselves?**
+**How much do universal machine-learned interatomic potentials actually know about a crystal, and how do we measure it without fooling ourselves?**
 
-Universal MLIPs (MACE-MP-0, CHGNet, Orb) are trained to predict energies and forces, but on the way they learn a general-purpose representation of atomic environments. This repo treats them as *frozen crystal encoders* and asks three questions:
+Universal MLIPs (MACE-MP-0, CHGNet, Orb) are trained to predict energies and forces, but on the way they learn a general-purpose representation of atomic structure. This repo treats them as **frozen crystal encoders** and as **potentials**, and asks four questions:
 
-1. **Probing** — which properties can be read out of each representation, how data-efficiently, and do they beat classical descriptors (geometry-only SOAP, Magpie composition features)?
-2. **Alignment** — can a structure representation be aligned with natural-language descriptions of the same crystal (CLIP-style contrastive learning), and is that alignment more than formula matching?
-3. **Honest evaluation** — how much do random splits, near-duplicates and pretraining overlap inflate the numbers, and do models that look good on Matbench hold up on a real out-of-distribution problem (oxygen-doped Li₆PS₅Cl argyrodite, 500 DFT configurations)?
+1. **Probing:** which material properties can be read out of each representation, how data-efficiently, and do they beat classical descriptors?
+2. **Alignment:** can structure representations be aligned with natural-language descriptions of the same crystal, and does that alignment use structure or a chemical shortcut?
+3. **Honest evaluation:** how much do split choices, heavy-tailed targets and the evaluation design itself change the conclusions?
+4. **A real out-of-distribution test:** do these models reproduce the DFT thermodynamics of oxygen-doped Li₆PS₅Cl argyrodite solid electrolytes (453 configurations from my MSc thesis)?
 
-> 🚧 Work in progress. Results will be added as each module lands.
+Everything runs on a laptop (MacBook Air M4, 16 GB, CPU/MPS). Every number below has a 95% confidence interval or a seed spread, and every pipeline step is resumable and unit-tested (CI on GitHub Actions).
+
+## Key findings
+
+**1. Orb v3 learns the most informative crystal representation, and the ranking is robust.** With a linear probe, Orb (trained on OMat24, *not* on Materials Project) is first on average under all five split strategies, and beats MACE-MP-0 on all five tasks by 7–33% (paired bootstrap, every CI excludes zero). The model that never saw Materials Project wins on Materials Project-derived benchmarks: pretraining-data diversity matters more than overlap with the test distribution.
+
+**2. Classical descriptors are a hard baseline.** SOAP (geometry) + Magpie (composition) with a linear probe beats MACE-MP-0 and CHGNet on average under every split, and beats *every* MLIP on the phonon task by 34%. Only Orb clears it overall.
+
+**3. MLIP embeddings are chemistry-dominated.** Aligning structures with text descriptions, then progressively masking chemistry out of the text, shows which representations carry *structural* information: a geometry-only SOAP descriptor keeps 88% of its retrieval score when formulas and elements are masked, Orb 43%, MACE 33%, and composition-only Magpie 28%. MACE behaves closest to a composition descriptor. This agrees with finding 2, from an independent experiment.
+
+**4. The evaluation design changes the answer.** Random splits are optimistic by 9–27% relative to leave-cluster-out splits; grouping by chemical system barely matters (~2%). A heavy-tailed target (dielectric, skewness 15) *reversed* a model comparison until it was fit in log space. Leave-cluster-out splits penalize representations close to the space the clusters are built in, so we build them in three spaces. Each of these is a unit-tested part of the harness ("Lessons" below).
+
+![](results/figures/fig1_probe_skill_by_split.png)
+
+![](results/figures/fig3_alignment_masking.png)
+
+## Module 2: probing frozen representations
+
+Five Matbench tasks, ~38k structures. Each representation is a frozen embedding (per-atom features, mean (+ std) pooled); a **ridge** probe (tuning-free, primary) and a small **MLP** (fixed hyperparameters, complementary) are trained on top with 5-fold CV. Out-of-fold MAE is reported with a 95% bootstrap CI against a predict-the-median baseline.
+
+| Task | N | Target | Kind |
+|---|---|---|---|
+| `jdft2d` | 636 | exfoliation energy | energetic |
+| `phonons` | 1,265 | last phonon DOS peak | vibrational |
+| `dielectric` | 4,763 | refractive index | electronic |
+| `log_gvrh` | 10,987 | log shear modulus | mechanical |
+| `mp_gap` | 20,000 (random subset) | PBE band gap | electronic |
+
+**Skill = 1 − MAE / MAE(median predictor)**, ridge probe, mean over the five tasks:
+
+| Representation | random | chem. system | cluster (SOAP+Magpie) | cluster (Orb) | cluster (MACE) |
+|---|---|---|---|---|---|
+| Orb v3 [mean+std] | **0.585** | **0.572** | **0.516** | **0.495** | **0.537** |
+| SOAP + Magpie | 0.518 | 0.507 | 0.433 | 0.433 | 0.464 |
+| MACE-MP-0 [mean+std] | 0.486 | 0.470 | 0.411 | 0.391 | 0.390 |
+| CHGNet [mean+std] | 0.436 | 0.427 | 0.372 | 0.342 | 0.356 |
+| SOAP (geometry only) | 0.376 | 0.366 | 0.270 | 0.272 | 0.305 |
+| Magpie (composition only) | 0.347 | 0.345 | 0.270 | 0.230 | 0.294 |
+| CHGNet [native readout] | 0.265 | 0.259 | 0.217 | 0.209 | 0.227 |
+
+Further observations:
+
+* **Non-linear readout matters for electronic properties.** The MLP halves the band-gap error for every MLIP (Orb 0.47 → 0.23 eV), and Orb stays best. The information is there but not linearly encoded.
+* **CHGNet's own crystal readout** is the worst representation linearly but recovers with the MLP (log G: 0.190 → 0.108). The last layer specializes towards energy without discarding information.
+* **An untuned MLP is not a reliable probe below ~5k samples:** on `jdft2d` and `dielectric` it is worse than ridge for every MLIP. We report it only as a complement.
+
+![](results/figures/fig2_learning_curves.png)
+
+## Module 1: structure ↔ text alignment
+
+A CLIP-style model aligns frozen structure embeddings with frozen [MatSciBERT](https://huggingface.co/m3rg-iitd/matscibert) embeddings of [Robocrystallographer](https://github.com/hackingmaterials/robocrystallographer) descriptions (10k structures). Only two small projection heads and a temperature are trained (symmetric InfoNCE, early stopping on validation loss). Retrieval is evaluated on fixed pools of 1,000 held-out structures (chance Recall@1 = 0.001), averaged over 5 pools and 3 seeds, under a random and a leave-cluster-out split.
+
+The point is not the retrieval score itself but **what the alignment relies on**. Four text variants remove information step by step:
+
+| Variant | What the text still contains |
+|---|---|
+| `full` | *Sr2Mg1 is Molybdenite structured and crystallizes in the hexagonal P6_3/mmc space group…* |
+| `masked` | formulas and element names → `[FORMULA]`, `[ELEMENT]` |
+| `masked_proto` | + prototype name → `[PROTOTYPE]` |
+| `masked_proto_num` | + bond lengths and angles → `[NUM]`: only topology and coordination left |
+
+Text → structure Recall@1 (mean of 3 seeds):
+
+| Representation | full | − chemistry | − prototype | − distances | **cluster split, − distances** |
+|---|---|---|---|---|---|
+| MACE-MP-0 | **0.912** | 0.301 | 0.306 | 0.229 | 0.079 |
+| Magpie (composition only) | 0.876 | 0.243 | 0.235 | 0.175 | 0.061 |
+| Orb v3 | 0.811 | 0.353 | 0.345 | 0.275 | **0.106** |
+| SOAP (geometry only) | 0.488 | **0.431** | **0.405** | **0.276** | 0.091 |
+
+* **With full text, alignment measures chemistry recognition:** composition-only Magpie nearly matches MACE.
+* **Masking chemistry reverses the ranking.** On the hardest setting (topology-only text, unseen material clusters) Orb is best.
+* **Prototype names are not a shortcut:** the information is redundant with space group and coordination.
+* **Structure and chemistry cannot be fully separated.** Masking bond lengths removes about a quarter of the remaining composition signal, but Magpie stays 175× above chance on topology-only text: in real materials, coordination preferences and stoichiometry are themselves chemical. We quantify the leak rather than claim it is gone.
+
+```bash
+$A scripts/query_demo.py "[ELEMENT] is bonded to four equivalent [ELEMENT] atoms to form corner-sharing tetrahedra"
+```
+The demo searches held-out structures only. Free-text queries work less well than queries in the training text's (templated) style, an honest limitation of synthetic descriptions.
+
+## Module 3b: MLIPs as potentials on O-doped Li₆PS₅Cl
+
+453 DFT configurations of Li₆PS₅₋ₓOₓCl (2×1×1 supercell, 104 atoms) from my MSc thesis: 3 levels of S/Cl anti-site disorder × up to 13 oxygen contents × oxygen distributions over the 16e/4d/4a Wyckoff sites × geometrically distinct configurations. The DFT reference finds oxygen strongly preferring 16e and a convex hull whose only stable doped composition is x = 0.8, plus x = 0.025–0.05 at 12.5% and 37.5% disorder.
+
+**Protocol.** Each MLIP relaxes positions *and* cell (as DFT ISIF=3) from the same initial structure. Formation energies use each model's *own* relaxed end members, so only relative energies are compared. Metrics: hull agreement, site-preference pairwise accuracy, within-composition ranking (Spearman, top-1), formation-energy MAE, plus a zero-shot variant from unrelaxed single points.
+
+**Choosing the optimizer was itself a measurement.** FIRE at fmax 0.05 eV/Å stopped ~30 meV/f.u. above the minimum reached at 0.02, and at 0.02 it stalled within 400 steps on 2 of 3 test structures (one 59 meV/f.u. above the LBFGS minimum). LBFGS at 0.02 converged on all three in ~300 steps; between converged runs the energies agree to ~3 meV/f.u. Protocol: **LBFGS, fmax 0.02 eV/Å, ≤ 500 steps**, stricter than the DFT reference (VASP default EDIFFG, 10⁻³ eV energy criterion).
+
+**Reference DFT is not the models' training DFT.** PBE, 520 eV, but PAW `Li` (Materials Project uses `Li_sv`), `PREC = Med`, and a 2×3×3 k-mesh. Composition-linear offsets (including CHGNet's MP2020-style corrections) cancel in formation energies; the rest sets a floor on achievable agreement.
+
+> 🚧 Results pending (relaxations running). The thesis DFT data are not public yet; this module's data and per-configuration results are git-ignored until cleared for release.
+
+## Lessons from building the harness
+
+Each is encoded in the code and covered by a unit test.
+
+* **Clip standardized features.** Under leave-cluster-out splits, a descriptor dimension that is nearly constant in the training fold can be thousands of σ away in the test cluster. A linear probe then extrapolates without bound (Magpie errors 100× worse than the mean predictor). Features are clipped to ±10σ. The test reproduces the failure: predictions of ~5·10⁴ without the clip, ~2 with it.
+* **Fit heavy-tailed targets in log space.** The dielectric target has skewness 15; the top 5% of targets carry a third of the error. Before the fix MACE appeared to beat Orb on this task; after it Orb is better by 7% (CI excludes zero). The earlier "result" was the tail talking.
+* **Bound back-transformed predictions.** On a 636-sample task an MLP occasionally predicts far outside the training range in log space, and exp() turns that into errors of thousands of meV/atom. Log-space predictions are clipped to the training range.
+* **A cluster split is defined in some space, and that space is not neutral.** Orb, MACE and SOAP+Magpie are each penalized most when clusters are built in their own space (Orb +27% in Orb space, MACE +24% in MACE space, SOAP+Magpie +24% in its own). We report three spaces; the top of the ranking does not move.
+* **Paired comparisons, not overlapping CIs.** "Is A better than B" is answered with a paired bootstrap on the same samples (`compare_reps.py`).
+
+## Limitations
+
+* Small scale by design: frozen encoders, ridge/MLP probes and projection heads, no distributed training. The pipeline is built to scale (resumable chunked caches, encoders decoupled from analysis, content-hashed cache keys), but has only run on one laptop.
+* Text descriptions are templated (Robocrystallographer), not literature; 34–41% are truncated at 512 tokens (the summary sentences come first and are always kept).
+* Structures over 200 atoms are dropped and `mp_gap` is subsampled, so numbers are not comparable to the official Matbench leaderboard, and are not meant to be.
+* Relaxations reach local minima from fixed starting points, for the MLIPs as for the DFT reference.
 
 ## Design
 
@@ -18,144 +126,52 @@ data/processed/*.jsonl.gz      structures + targets (environment-neutral)
         ├── envs/.venv-mace    ─┐
         ├── envs/.venv-chgnet  ─┼─ scripts/embed.py ──► cache/embeddings/<encoder>-<hash>/<task>/embeddings.npz
         ├── envs/.venv-orb     ─┤
-        └── envs/.venv-analysis ┘  (SOAP, Magpie, Robocrystallographer texts, probes, alignment, figures)
+        └── envs/.venv-analysis ┘  (SOAP, Magpie, texts, MatSciBERT, probes, alignment, figures)
 ```
 
-* **Encoders are decoupled from analysis.** Each MLIP runs in its own environment (their torch/e3nn pins conflict); they communicate only through files on disk.
-* **Cache keys are content hashes** of encoder name, parameters and package version — changing anything recomputes, nothing is silently reused.
-* **Long jobs are resumable.** Embedding and text generation write chunked part files and skip finished ids on restart; failures are logged, not fatal.
+* **Encoders are decoupled from analysis.** Each MLIP runs in its own environment (their torch/e3nn pins conflict); they communicate only through files.
+* **Cache keys are content hashes** of encoder name, parameters and package version. Changing anything recomputes; nothing is silently reused. Results carry a probe-version guard.
+* **Every long job is resumable** and logs failures instead of dying.
 
-| Encoder | Architecture | Pretraining data | Notes |
-|---|---|---|---|
-| `mace_mp_small` | equivariant MPNN | MPtrj (Materials Project) | invariant node features, all layers |
-| `chgnet` | graph + charge/magmom | MPtrj | + CHGNet's native crystal readout |
-| `orb_v3_direct_omat` | non-equivariant GNS | OMat24 (**not** Materials Project) | useful contrast for pretraining overlap |
-| `soap_geom` | — | — | single-species SOAP: geometry only |
-| `magpie` | — | — | elemental statistics: composition only |
+| Encoder | Architecture | Pretraining data |
+|---|---|---|
+| `mace_mp_small` | equivariant MPNN | MPtrj (Materials Project) |
+| `chgnet` | graph + charge/magmom | MPtrj |
+| `orb_v3_direct_omat` | non-equivariant GNS | OMat24 (not Materials Project) |
+| `soap_geom` | single-species SOAP | geometry only |
+| `magpie` | elemental statistics | composition only |
 
-## Setup
+## Reproduce
 
 ```bash
 brew install uv
-bash envs/setup_envs.sh          # analysis, mace, chgnet, orb  (Python 3.12)
+bash envs/setup_envs.sh                      # analysis, mace, chgnet, orb (Python 3.12)
+export PYTHONUNBUFFERED=1; A=envs/.venv-analysis/bin/python
 
-# check every encoder in its own env (prints dim and ms/structure)
-envs/.venv-mace/bin/python     scripts/smoke_test.py --encoder mace_mp_small
-envs/.venv-chgnet/bin/python   scripts/smoke_test.py --encoder chgnet
-envs/.venv-orb/bin/python      scripts/smoke_test.py --encoder orb_v3_direct_omat
-envs/.venv-analysis/bin/python scripts/smoke_test.py --encoder soap_geom
-envs/.venv-analysis/bin/python scripts/smoke_test.py --encoder magpie
-envs/.venv-analysis/bin/python -m pytest -q
-```
-
-## Pipeline
-
-```bash
-export PYTHONUNBUFFERED=1   # progress shows live even through `| tee`
-A=envs/.venv-analysis/bin/python
-$A scripts/prepare_data.py                                   # Matbench -> data/processed
-$A scripts/generate_texts.py --tasks mp_gap --workers 8      # Robocrystallographer (resumable)
-envs/.venv-mace/bin/python   scripts/embed.py --encoder mace_mp_small     --tasks all
-envs/.venv-chgnet/bin/python scripts/embed.py --encoder chgnet            --tasks all
+# data, texts, embeddings
+$A scripts/prepare_data.py
+$A scripts/generate_texts.py --tasks mp_gap --workers 8
+envs/.venv-mace/bin/python   scripts/embed.py --encoder mace_mp_small      --tasks all
+envs/.venv-chgnet/bin/python scripts/embed.py --encoder chgnet             --tasks all
 envs/.venv-orb/bin/python    scripts/embed.py --encoder orb_v3_direct_omat --tasks all
 $A scripts/embed.py --encoder soap_geom --tasks all
 $A scripts/embed.py --encoder magpie    --tasks all
+
+# Module 2
+$A scripts/run_probes.py && $A scripts/summarize_probes.py && $A scripts/compare_reps.py
+
+# Module 1
+$A scripts/embed_texts.py --subset 10000 --device mps
+$A scripts/train_align.py && $A scripts/summarize_align.py
+
+# Module 3b (needs the thesis data, see configs/lpsco.yaml)
+$A scripts/prepare_lpsco.py
+envs/.venv-mace/bin/python scripts/relax_lpsco.py --model mace_mp_small   # likewise chgnet, orb
+$A scripts/analyze_lpsco.py
+
+$A scripts/make_figures.py
+$A -m pytest -q
 ```
-
-### Module 2 — probes
-
-```bash
-$A scripts/run_probes.py --skip-mlp     # ridge on all splits + learning curves (minutes)
-$A scripts/run_probes.py                # adds the MLP probe on the random split
-$A scripts/summarize_probes.py          # skill, split penalties, ranking robustness, MAE with CI
-$A scripts/compare_reps.py              # paired-bootstrap: is the best representation really better?
-$A scripts/inspect_targets.py           # target distributions; where the error mass sits
-```
-
-Every representation is scored with 5-fold CV and out-of-fold MAE with a 95% bootstrap CI,
-alongside a predict-the-median baseline. Ridge (tuning-free) is the primary probe; a small MLP
-with fixed hyperparameters is a complementary check for non-linearly encoded information.
-
-Lessons from building the harness, all now encoded in it (each has a unit test):
-
-* **Clip standardised features.** Under leave-cluster-out splits, a descriptor dimension that is
-  almost constant in the training fold can be thousands of standard deviations away in the test
-  cluster; a linear probe then extrapolates without bound (we saw Magpie errors 100x worse than
-  the mean predictor). Standardised features are clipped to ±10σ. A unit test reproduces the
-  failure (predictions of ~5·10⁴ without the clip, ~2 with it).
-* **Fit heavy-tailed targets in log space.** The dielectric target has skewness 15 (median 2.1,
-  max 62); the top 5% of targets carry a third of the total error for every representation.
-  Tasks with positive targets and skewness > 3 are fit on log(y); errors are reported in y units.
-  This changed a conclusion: before the fix, MACE appeared to beat Orb on the dielectric task;
-  after it, Orb is better by ~7% (paired bootstrap, CI excludes zero). The earlier "result" was
-  the heavy tail talking.
-* **Bound back-transformed predictions.** With a log target, an MLP on a 636-sample task can
-  predict far outside the training range in log space, and exp() amplifies it into errors of
-  thousands of meV/atom. Log-space predictions are clipped to the training range.
-
-### Evaluating the evaluation
-
-Split strategies, from easiest to hardest:
-
-| Split | Held out together | Question |
-|---|---|---|
-| `random` | nothing | the number most papers report |
-| `chemsys` | same chemical system (e.g. Li-P-S) | chemical extrapolation |
-| `cluster_classical` | k-means clusters in SOAP+Magpie space | unseen kinds of materials |
-| `cluster_orb` | clusters in Orb-embedding space | same, different notion of "kind" |
-| `cluster_mace` | clusters in MACE-embedding space | same, different notion of "kind" |
-
-A leave-cluster-out split pushes test points away from training points *in the space it was
-built in*, which handicaps representations close to that space. A single cluster split
-therefore quietly favours some representations over others. We build it in three spaces and
-report whether conclusions survive the choice (`summarize_probes.py`, ranking table).
-
-### Module 1 — structure ↔ text alignment
-
-```bash
-$A scripts/embed_texts.py                 # MatSciBERT embeddings of 3 text variants (~15-20 min, MPS)
-$A scripts/train_align.py                 # 4 structure reps x 3 text variants x 2 splits x 3 seeds
-$A scripts/summarize_align.py             # Recall@1 table + how much survives masking
-$A scripts/query_demo.py "layered structure with edge-sharing octahedra"
-```
-
-A CLIP-style model aligns frozen structure embeddings with frozen MatSciBERT embeddings of
-Robocrystallographer descriptions; only two small projection heads and a temperature are
-trained (symmetric InfoNCE, early stopping on validation loss). The point is not the retrieval
-score itself but **what the alignment relies on**. Descriptions contain the chemical formula and
-often a prototype name ("Molybdenite structured"), both of which allow alignment without any
-structural understanding. Three text variants separate these:
-
-| Variant | Example |
-|---|---|
-| `full` | *Sr2Mg1 is Molybdenite structured and crystallizes in the hexagonal P6_3/mmc space group…* |
-| `masked` | *[FORMULA] is Molybdenite structured … [ELEMENT] is bonded to three equivalent [ELEMENT] atoms…* |
-| `masked_proto` | *[FORMULA] is [PROTOTYPE] structured …* |
-| `masked_proto_num` | *… All [ELEMENT]-[ELEMENT] bond lengths are [NUM] Å.* (only topology and coordination left) |
-
-Magpie (composition only) and geometry-only SOAP bracket the two shortcuts. Retrieval is
-measured on fixed pools of 1,000 held-out structures (chance Recall@1 = 0.1%), averaged over
-5 pools and 3 seeds, on a random and a leave-cluster-out split.
-
-## Tasks
-
-| Task | N | Target | Kind |
-|---|---|---|---|
-| `jdft2d` | 636 | exfoliation energy | energetic |
-| `phonons` | 1,265 | last phonon DOS peak | vibrational |
-| `dielectric` | 4,764 | refractive index | electronic |
-| `log_gvrh` | 10,987 | log shear modulus | mechanical |
-| `mp_gap` | 20,000 (random subset) | PBE band gap | electronic |
-
-Structures with more than 200 atoms are dropped to keep everything laptop-sized; counts are logged in `data/processed/prep_stats.json`. Numbers here are therefore **not** comparable to the official Matbench leaderboard, and are not meant to be.
-
-## Status
-
-- [x] Module 0 — data, encoders, cache, resumable jobs, tests, CI
-- [x] Module 2 — probes, learning curves, bootstrap CIs (code; results pending)
-- [x] Module 3a — random / chemical-system / cluster splits in three descriptor spaces; paired bootstrap
-- [ ] Module 3b — argyrodite OOD case study
-- [x] Module 1 — structure ↔ text contrastive alignment, formula/prototype-masking ablations (code; results pending)
 
 ## License
 
