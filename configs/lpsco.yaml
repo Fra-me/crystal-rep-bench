@@ -14,9 +14,9 @@ x0_poscars:               # undoped end members (x = 0), one per disorder level
 # Relaxation protocol mirrors the DFT one (ISIF=3): positions and cell, from the same initial
 # POSCAR. Each model's formation energies use that model's own relaxed end members.
 relax:
-  fmax: 0.05              # eV/Å; validated against 0.02 (see README)
-  max_steps: 400
-  optimizer: FIRE
+  fmax: 0.02              # eV/Å; stricter than the DFT reference (EDIFFG default, 1e-3 eV)
+  max_steps: 500
+  optimizer: LBFGS
 
 models:
   mace_mp_small:   {env: mace,   kind: mace,   params: {model: small, default_dtype: float32}}
