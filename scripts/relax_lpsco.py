@@ -63,6 +63,10 @@ def main() -> None:
     ap.add_argument("--optimizer", default=None, choices=["FIRE", "LBFGS", "BFGS"])
     ap.add_argument("--redo-nonconverged", action="store_true")
     ap.add_argument("--only-ends", action="store_true", help="with --redo-nonconverged: x=0/1 only")
+    ap.add_argument("--ids", default=None, help="comma-separated structure ids (diagnostics)")
+    ap.add_argument("--diag", action="store_true",
+                    help="save final structures to results/lpsco/diag/<model>/, write no results")  # fmt: skip
+    ap.add_argument("--max-neighbors", type=int, default=None, help="Orb only: override 120")
     args = ap.parse_args()
 
     import torch
@@ -70,7 +74,10 @@ def main() -> None:
     if args.threads:
         torch.set_num_threads(args.threads)
     m = cfg["models"][args.model]
-    calc = build_calculator(m["kind"], m["params"])
+    params = dict(m["params"])
+    if args.max_neighbors:
+        params["max_num_neighbors"] = args.max_neighbors
+    calc = build_calculator(m["kind"], params)
     fmax = args.fmax or cfg["relax"]["fmax"]
     max_steps = args.max_steps or cfg["relax"]["max_steps"]
     optimizer = args.optimizer or cfg["relax"]["optimizer"]
@@ -90,6 +97,9 @@ def main() -> None:
     import random
 
     recs = [r for r in iter_records(DATA / "lpsco" / "lpsco.jsonl.gz") if r["id"] not in done]
+    if args.ids:
+        wanted = set(args.ids.split(","))
+        recs = [r for r in iter_records(DATA / "lpsco" / "lpsco.jsonl.gz") if r["id"] in wanted]
     if args.redo_nonconverged and args.only_ends:
         recs = [r for r in recs if r["x"] in (0.0, 1.0)]
     ends = [r for r in recs if r["x"] in (0.0, 1.0)]
@@ -98,6 +108,12 @@ def main() -> None:
     # so a run stopped early still covers all compositions and disorder levels evenly.
     random.Random(0).shuffle(doped)
     recs = doped[: args.benchmark] if args.benchmark else ends + doped
+    diag_dir = (
+        RESULTS
+        / "lpsco"
+        / "diag"
+        / (args.model + (f"_nn{args.max_neighbors}" if args.max_neighbors else ""))
+    )
     print(
         f"{args.model}: {len(done)} done, {len(recs)} to relax ({optimizer}, fmax={fmax}, max_steps={max_steps})"
     )
@@ -105,9 +121,16 @@ def main() -> None:
     t_start = time.time()
     for k, r in enumerate(recs, 1):
         t0 = time.time()
-        res = relax_one(AseAtomsAdaptor.get_atoms(r["structure"]), calc, fmax, max_steps, optimizer)
+        atoms = AseAtomsAdaptor.get_atoms(r["structure"])
+        res = relax_one(atoms, calc, fmax, max_steps, optimizer)
+        if args.diag:  # keep the final geometry for cross-checks; never touch the results file
+            diag_dir.mkdir(parents=True, exist_ok=True)
+            s_final = AseAtomsAdaptor.get_structure(atoms)
+            (diag_dir / f"{r['id'].replace('/', '__')}.json").write_text(
+                json.dumps({**res, "id": r["id"], "structure": s_final.as_dict()}, default=float)
+            )
         res.update(id=r["id"], seconds=round(time.time() - t0, 1), fmax=fmax, optimizer=optimizer)
-        if not args.benchmark:
+        if not args.benchmark and not args.diag:
             with gzip.open(out, "at") as fh:  # append one line per structure: crash-safe
                 fh.write(json.dumps(res) + "\n")
         eta = (time.time() - t_start) / k * (len(recs) - k) / 3600

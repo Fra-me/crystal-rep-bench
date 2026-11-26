@@ -33,5 +33,11 @@ def build_calculator(kind: str, params: dict[str, Any], device: str = "cpu"):
         model, adapter = loader(
             device=device, precision=params.get("precision", "float32-high"), compile=False
         )
-        return ORBCalculator(model, adapter, edge_method="knn_scipy", device=device)
+        return ORBCalculator(
+            model,
+            adapter,
+            edge_method="knn_scipy",
+            max_num_neighbors=params.get("max_num_neighbors"),  # None = model default (120)
+            device=device,
+        )
     raise ValueError(f"unknown calculator kind {kind!r}")
