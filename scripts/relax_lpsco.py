@@ -11,6 +11,9 @@ relaxation) and the relaxed energy, steps, convergence and volume change.
 Output: results/lpsco/<model>__<optimizer>__fmax<fmax>.jsonl.gz  (settings in the name)
 
     --benchmark N --fmax 0.02   relax N random doped structures, print energies, write nothing
+    --redo-nonconverged --max-steps 3000 [--only-ends]
+                                rerun structures whose latest record did not converge; the new
+                                record is appended and supersedes the old one in the analysis
 """
 
 from __future__ import annotations
@@ -58,6 +61,8 @@ def main() -> None:
     ap.add_argument("--fmax", type=float, default=None, help="override configs/lpsco.yaml")
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--optimizer", default=None, choices=["FIRE", "LBFGS", "BFGS"])
+    ap.add_argument("--redo-nonconverged", action="store_true")
+    ap.add_argument("--only-ends", action="store_true", help="with --redo-nonconverged: x=0/1 only")
     args = ap.parse_args()
 
     import torch
@@ -72,14 +77,21 @@ def main() -> None:
 
     out = RESULTS / "lpsco" / f"{args.model}__{optimizer}__fmax{fmax:g}.jsonl.gz"
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = set()
+    done, latest = set(), {}
     if out.exists() and not args.benchmark:
         with gzip.open(out, "rt") as fh:
-            done = {json.loads(line)["id"] for line in fh}
+            for line in fh:
+                rec = json.loads(line)
+                latest[rec["id"]] = rec  # later lines supersede earlier ones
+        done = set(latest)
+        if args.redo_nonconverged:
+            done = {i for i, rec in latest.items() if rec["converged"]}
 
     import random
 
     recs = [r for r in iter_records(DATA / "lpsco" / "lpsco.jsonl.gz") if r["id"] not in done]
+    if args.redo_nonconverged and args.only_ends:
+        recs = [r for r in recs if r["x"] in (0.0, 1.0)]
     ends = [r for r in recs if r["x"] in (0.0, 1.0)]
     doped = [r for r in recs if r["x"] not in (0.0, 1.0)]
     # End members first (every formation energy depends on them), then a fixed random order,

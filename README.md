@@ -91,7 +91,7 @@ The demo searches held-out structures only. Free-text queries work less well tha
 
 ## Module 3b: MLIPs as potentials on O-doped Li₆PS₅Cl
 
-453 DFT configurations of Li₆PS₅₋ₓOₓCl (2×1×1 supercell, 104 atoms) from my MSc thesis: 3 levels of S/Cl anti-site disorder × up to 13 oxygen contents × oxygen distributions over the 16e/4d/4a Wyckoff sites × geometrically distinct configurations. The DFT reference finds oxygen strongly preferring 16e and a convex hull whose only stable doped composition is x = 0.8, plus x = 0.025–0.05 at 12.5% and 37.5% disorder.
+453 DFT configurations of Li₆PS₅₍₁₋ₓ₎O₅ₓCl, where x is the fraction of S replaced by O (x = 1 is the all-oxide end member Li₆PO₅Cl; 2×1×1 supercell, 104 atoms) from my MSc thesis: 3 levels of S/Cl anti-site disorder × up to 13 oxygen contents × oxygen distributions over the 16e/4d/4a Wyckoff sites × geometrically distinct configurations. The DFT reference finds oxygen strongly preferring 16e and a convex hull whose only stable doped composition is x = 0.8, plus x = 0.025–0.05 at 12.5% and 37.5% disorder.
 
 **Protocol.** Each MLIP relaxes positions *and* cell (as DFT ISIF=3) from the same initial structure. Formation energies use each model's *own* relaxed end members, so only relative energies are compared. Metrics: hull agreement, site-preference pairwise accuracy, within-composition ranking (Spearman, top-1), formation-energy MAE, plus a zero-shot variant from unrelaxed single points.
 

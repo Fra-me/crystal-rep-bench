@@ -48,7 +48,9 @@ def _load_model(name: str, relax: dict) -> pd.DataFrame | None:
     if not path.exists():
         return None
     with gzip.open(path, "rt") as fh:
-        return pd.DataFrame([json.loads(line) for line in fh])
+        df = pd.DataFrame([json.loads(line) for line in fh])
+    # Reruns (--redo-nonconverged) are appended: the last record per structure wins.
+    return df.drop_duplicates("id", keep="last").reset_index(drop=True)
 
 
 def _ef(df: pd.DataFrame, col: str) -> pd.Series:
@@ -132,7 +134,7 @@ def plot_lpsco(df: pd.DataFrame, models: list[str]) -> None:
         )
         ax.set_ylim(1.15 * lowest, 600)  # hull region; configurations above 600 meV/f.u. clipped
         ax.set_title(f"{d}% S/Cl disorder", loc="left", color=ink, fontsize=10)
-        ax.set_xlabel("x in Li$_6$PS$_{5-x}$O$_x$Cl", color=ink2)
+        ax.set_xlabel("x = O / (O + S)   in Li$_6$PS$_{5(1-x)}$O$_{5x}$Cl", color=ink2)
         ax.grid(True, color=grid)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
@@ -165,6 +167,12 @@ def plot_lpsco(df: pd.DataFrame, models: list[str]) -> None:
 
 
 def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--converged-only", action="store_true",
+                    help="drop doped structures whose relaxation did not converge")  # fmt: skip
+    args = ap.parse_args()
     cfg = load_yaml("lpsco.yaml")
     dft = _load_dft()
     dft["ef_dft"] = _ef(dft, "e_dft")
@@ -175,6 +183,16 @@ def main() -> None:
             print(f"(no results for {name} yet)")
             continue
         df = dft.merge(res, on="id", how="inner")
+        ends = df[df.x.isin([0.0, 1.0])]
+        for _, e in ends[~ends.converged].iterrows():
+            print(
+                f"WARNING {name}: end member {e.id} not converged -> every Ef at that disorder is biased"
+            )
+        nc = df[(df.x > 0) & (df.x < 1) & ~df.converged]
+        print(f"{name}: {len(nc)} non-converged doped structures"
+              + (" (dropped)" if args.converged_only else " (kept; use --converged-only to drop)"))  # fmt: skip
+        if args.converged_only:
+            df = df.drop(nc.index)
         df["ef_relaxed"] = _ef(df, "e_relaxed")
         df["ef_initial"] = _ef(df, "e_initial")
         merged_all.append(df.assign(model=name))

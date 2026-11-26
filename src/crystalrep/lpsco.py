@@ -1,5 +1,8 @@
 """Module 3b: oxygen-doped Li6PS5Cl (LPSCO) argyrodite — DFT reference data and hull analysis.
 
+Composition: Li6 P S_{5(1-x)} O_{5x} Cl, i.e. x is the fraction of S replaced by O
+(x = 1 is the all-oxide end member Li6PO5Cl).
+
 Data layout (author's thesis, PBE, ISIF=3 relaxations of a 2x1x1 supercell, 104 atoms, 8 f.u.):
 
     GeomOpt/OX_in_{12.5,37.5,62.5}dis/<x>/<sites>/<cfg>.vasp     (12.5%, 37.5% disorder)
