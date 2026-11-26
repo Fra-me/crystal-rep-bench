@@ -19,7 +19,9 @@ Everything runs on a laptop (MacBook Air M4, 16 GB, CPU/MPS). Every number below
 
 **3. MLIP embeddings are chemistry-dominated.** Aligning structures with text descriptions, then progressively masking chemistry out of the text, shows which representations carry *structural* information: a geometry-only SOAP descriptor keeps 88% of its retrieval score when formulas and elements are masked, Orb 43%, MACE 33%, and composition-only Magpie 28%. MACE behaves closest to a composition descriptor. This agrees with finding 2, from an independent experiment.
 
-**4. The evaluation design changes the answer.** Random splits are optimistic by 9–27% relative to leave-cluster-out splits; grouping by chemical system barely matters (~2%). A heavy-tailed target (dielectric, skewness 15) *reversed* a model comparison until it was fit in log space. Leave-cluster-out splits penalize representations close to the space the clusters are built in, so we build them in three spaces. Each of these is a unit-tested part of the harness ("Lessons" below).
+**4. On a real out-of-distribution system, universal MLIPs get the physics but not the details.** On 453 DFT configurations of O-doped Li₆PS₅Cl from my thesis, MACE-MP-0 and CHGNet reproduce oxygen's 16e site preference (94–99% of configuration pairs ordered like DFT) and the deep x = 0.8 hull minimum, but find the exact ground state of a composition only 31–62% of the time. Orb's relaxations get trapped on this system; a cross-model diagnosis shows why.
+
+**5. The evaluation design changes the answer.** Random splits are optimistic by 9–27% relative to leave-cluster-out splits; grouping by chemical system barely matters (~2%). A heavy-tailed target (dielectric, skewness 15) *reversed* a model comparison until it was fit in log space. Leave-cluster-out splits penalize representations close to the space the clusters are built in, so we build them in three spaces. Each of these is a unit-tested part of the harness ("Lessons" below).
 
 ![](results/figures/fig1_probe_skill_by_split.png)
 
@@ -97,9 +99,35 @@ The demo searches held-out structures only. Free-text queries work less well tha
 
 **Choosing the optimizer was itself a measurement.** FIRE at fmax 0.05 eV/Å stopped ~30 meV/f.u. above the minimum reached at 0.02, and at 0.02 it stalled within 400 steps on 2 of 3 test structures (one 59 meV/f.u. above the LBFGS minimum). LBFGS at 0.02 converged on all three in ~300 steps; between converged runs the energies agree to ~3 meV/f.u. Protocol: **LBFGS, fmax 0.02 eV/Å, ≤ 500 steps**, stricter than the DFT reference (VASP default EDIFFG, 10⁻³ eV energy criterion).
 
-**Reference DFT is not the models' training DFT.** PBE, 520 eV, but PAW `Li` (Materials Project uses `Li_sv`), `PREC = Med`, and a 2×3×3 k-mesh. Composition-linear offsets (including CHGNet's MP2020-style corrections) cancel in formation energies; the rest sets a floor on achievable agreement.
+**Reference DFT is not the models' training DFT.** PBE, 520 eV, but PAW `Li` (Materials Project uses `Li_sv`), `PREC = Med`, and a 2×3×3 k-mesh. Most relaxations were not restarted after their large volume change (up to −46% towards the oxide end member), so high-x DFT energies carry some basis-set uncertainty. Composition-linear offsets (including CHGNet's MP2020-style corrections) cancel in formation energies; the rest sets a floor on achievable agreement.
 
-> 🚧 Results pending (relaxations running). The thesis DFT data are not public yet; this module's data and per-configuration results are git-ignored until cleared for release.
+### Results
+
+MACE-MP-0 and CHGNet, relaxed, converged structures only (≥ 93% of each set; non-converged ones were rerun with up to 3,000 steps):
+
+| | MACE-MP-0 | CHGNet |
+|---|---|---|
+| site preference: pairs of configurations ordered like DFT | **98–99%** | **94%** |
+| within-composition ranking, Spearman ρ | 0.74–0.89 | 0.74–0.85 |
+| DFT ground state of each composition found (top-1) | 31–46% | 31–62% |
+| overall ρ with DFT formation energies | 0.89–0.96 | 0.88–0.93 |
+| formation-energy MAE (meV/f.u.) | 150–170 | 90–115 |
+| deep hull minimum at x = 0.8 found | ✓ all 3 disorder levels | ✓ all 3 (exact hull at 62.5%) |
+| shallow hull points at x = 0.025–0.05 | partly | ✗ |
+
+* **Universal MLIPs reproduce the qualitative physics out of the box:** oxygen prefers 16e, x = 0.8 is the deep minimum, and good configurations are separated from bad ones.
+* **They are screening tools, not arbiters.** The lowest-energy configurations of a composition lie within a few tens of meV/f.u. of each other, below the models' error, so the exact DFT ground state is found only one time in three to two in three.
+* **Relaxation is essential.** Single points on the unrelaxed structures give 75–90% site-preference accuracy and ρ 0.47–0.69; relaxing raises them to 94–99% and 0.74–0.89.
+* **Errors are mostly configuration-level scatter, not a smooth composition bias.** Fitting a mixing-energy bowing term b·x(1−x) leaves the MAE almost unchanged for both models (except MACE at 62.5% disorder); the over-stabilization of x = 0.8 (about −830 vs −440 meV/f.u. at 12.5% disorder) is localized at that composition.
+
+**Orb v3 (conservative) relaxations are not reliable here, and the diagnosis is part of the result.** Unrelaxed single points are as good as the other models (MAE 78–123 meV/f.u. on low-energy configurations), but 15% of relaxations do not converge and some "converged" ones stop far from a minimum. Re-relaxing the worst outliers with saved geometries and cross-evaluating them with both models showed:
+
+* not a neighbour-list truncation (raising Orb's 120-neighbour cap to 400 changes nothing),
+* not atomic collapse (shortest distances 1.46–1.59 Å, P–O bond lengths),
+* not a spurious minimum: where both models converge, each finds the other's geometry within 1–13 meV/atom,
+* but **trapped relaxations:** by Orb's *own* energy, the geometry MACE reached from the same start lies 150–305 meV/atom below where Orb's relaxation stopped.
+
+> The thesis DFT data are not public yet; this module's data, per-configuration results and figures stay git-ignored until cleared for release.
 
 ## Lessons from building the harness
 
