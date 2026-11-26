@@ -11,6 +11,8 @@ relaxed end members (absolute MLIP and DFT energies are not comparable; relative
   rank      Spearman rho of formation energies within each composition (>= 3 configs), averaged,
             and top-1: does the model find the DFT ground state of each composition?
   MAE       |Ef_model - Ef_DFT| in meV/f.u., all configurations and the low-energy ones
+  bowing    systematic composition-dependent error b*x*(1-x) (zero at the pinned end members),
+            and the MAE left after removing it
   zero-shot the same metrics from single-point energies of the *unrelaxed* POSCARs
 
 Writes results/lpsco/summary.csv and results/lpsco/configs.csv (git-ignored: DFT data).
@@ -78,6 +80,13 @@ def _metrics(g: pd.DataFrame, col: str) -> dict:
                 pairs_ok += np.sign(c.ef_dft[i] - c.ef_dft[j]) == np.sign(c[col][i] - c[col][j])
     low = doped.ef_dft - doped.groupby("x").ef_dft.transform("min") <= LOW_E
     err = (doped[col] - doped.ef_dft).abs()
+    # Formation energies are pinned to zero at both end members, so a systematic error between
+    # compositions takes the shape of a mixing-energy "bowing" term b*x*(1-x). Fit b (least
+    # squares, through the pinned ends) and report what is left once it is removed.
+    w = (doped.x * (1 - doped.x)).values
+    signed = (doped[col] - doped.ef_dft).values
+    b = float((w * signed).sum() / (w * w).sum())
+    resid = np.abs(signed - b * w)
     return {
         "n": len(doped),
         "hull_dft": " ".join(f"{v:g}" for v in hx_d),
@@ -88,6 +97,8 @@ def _metrics(g: pd.DataFrame, col: str) -> dict:
         "top1": float(np.mean(top1)) if top1 else np.nan,
         "MAE_all": float(err.mean()),
         "MAE_low": float(err[low].mean()),
+        "bowing_b": b,  # meV/f.u.; Ef error at x=0.5 is b/4
+        "MAE_debowed": float(resid.mean()),
         "rho_all": spearmanr(doped.ef_dft, doped[col]).statistic,
     }
 
