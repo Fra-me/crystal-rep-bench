@@ -103,22 +103,24 @@ The demo searches held-out structures only. Free-text queries work less well tha
 
 ### Results
 
-MACE-MP-0 and CHGNet, relaxed, converged structures only (≥ 93% of each set; non-converged ones were rerun with up to 3,000 steps):
+MACE-MP-0 and CHGNet, relaxed. Structures that had not converged in 500 steps were rerun with up to 3,000; after that, 3 of 447 doped MACE relaxations and none of CHGNet's remain unconverged and are excluded:
 
 | | MACE-MP-0 | CHGNet |
 |---|---|---|
-| site preference: pairs of configurations ordered like DFT | **98–99%** | **94%** |
-| within-composition ranking, Spearman ρ | 0.74–0.89 | 0.74–0.85 |
-| DFT ground state of each composition found (top-1) | 31–46% | 31–62% |
-| overall ρ with DFT formation energies | 0.89–0.96 | 0.88–0.93 |
-| formation-energy MAE (meV/f.u.) | 150–170 | 90–115 |
+| site preference: pairs of configurations ordered like DFT | **96–99%** | **94%** |
+| within-composition ranking, Spearman ρ | 0.70–0.89 | 0.74–0.86 |
+| DFT ground state of each composition found (top-1) | 31–39% | 31–62% |
+| overall ρ with DFT formation energies | 0.88–0.94 | 0.88–0.93 |
+| formation-energy MAE (meV/f.u.) | 170–195 | 90–115 |
 | deep hull minimum at x = 0.8 found | ✓ all 3 disorder levels | ✓ all 3 (exact hull at 62.5%) |
 | shallow hull points at x = 0.025–0.05 | partly | ✗ |
 
+Ranges are over the three disorder levels. Including the slowly converging structures raised MACE's MAE (from 150–170 when they were excluded): the hardest relaxations are also the least accurate.
+
 * **Universal MLIPs reproduce the qualitative physics out of the box:** oxygen prefers 16e, x = 0.8 is the deep minimum, and good configurations are separated from bad ones.
 * **They are screening tools, not arbiters.** The lowest-energy configurations of a composition lie within a few tens of meV/f.u. of each other, below the models' error, so the exact DFT ground state is found only one time in three to two in three.
-* **Relaxation is essential.** Single points on the unrelaxed structures give 75–90% site-preference accuracy and ρ 0.47–0.69; relaxing raises them to 94–99% and 0.74–0.89.
-* **Errors are mostly configuration-level scatter, not a smooth composition bias.** Fitting a mixing-energy bowing term b·x(1−x) leaves the MAE almost unchanged for both models (except MACE at 62.5% disorder); the over-stabilization of x = 0.8 (about −830 vs −440 meV/f.u. at 12.5% disorder) is localized at that composition.
+* **Relaxation is essential.** Single points on the unrelaxed structures give 75–90% site-preference accuracy and ρ 0.48–0.70; relaxing raises them to 94–99% and 0.70–0.89.
+* **Errors are mostly configuration-level scatter, not a smooth composition bias.** Fitting a mixing-energy bowing term b·x(1−x) changes CHGNet's MAE by ≤ 2 meV/f.u. and MACE's by at most 18% (at 62.5% disorder); the over-stabilization of x = 0.8 (about −830 vs −440 meV/f.u. at 12.5% disorder) is localized at that composition.
 
 **Orb v3 (conservative) relaxations are not reliable here, and the diagnosis is part of the result.** Unrelaxed single points are as good as the other models (MAE 78–123 meV/f.u. on low-energy configurations), but 15% of relaxations do not converge and some "converged" ones stop far from a minimum. Re-relaxing the worst outliers with saved geometries and cross-evaluating them with both models showed:
 
