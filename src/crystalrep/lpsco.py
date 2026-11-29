@@ -1,4 +1,4 @@
-"""Module 3b: oxygen-doped Li6PS5Cl (LPSCO) argyrodite — DFT reference data and hull analysis.
+"""Module 3: oxygen-doped Li6PS5Cl (LPSCO) argyrodite — DFT reference data and hull analysis.
 
 Composition: Li6 P S_{5(1-x)} O_{5x} Cl, i.e. x is the fraction of S replaced by O
 (x = 1 is the all-oxide end member Li6PO5Cl).

@@ -1,21 +1,25 @@
-# Module 3b: universal MLIPs as potentials on oxygen-doped Li6PS5Cl (author's thesis data).
+# Module 3: universal MLIPs as potentials on oxygen-doped Li6PS5Cl (author's thesis data).
 # The DFT data are private until cleared for release: data/lpsco/ is git-ignored.
+#
+# Machine-specific paths go in configs/lpsco.local.yaml (git-ignored), e.g.
+#   geomopt: /path/to/GeomOpt
+#   x0_poscars: {"12.5": /path/to/x0_12.5/POSCAR, "37.5": ..., "62.5": ...}
 
-geomopt: /path/to/local
+geomopt: null             # root of the DFT GeomOpt tree (set in lpsco.local.yaml)
 energy_csvs:              # one CSV per disorder level, rows "<x>/<sites>/<cfg>,E0 (eV)"
   "12.5": data/lpsco/E_12.5.csv
   "37.5": data/lpsco/E_37.5.csv
   "62.5": data/lpsco/E_62.5.csv
 x0_poscars:               # undoped end members (x = 0), one per disorder level
-  "12.5": /path/to/local
-  "37.5": /path/to/local
-  "62.5": /path/to/local
+  "12.5": null
+  "37.5": null
+  "62.5": null
 
 # Relaxation protocol mirrors the DFT one (ISIF=3): positions and cell, from the same initial
 # POSCAR. Each model's formation energies use that model's own relaxed end members.
 relax:
-  fmax: 0.02              # eV/Å; stricter than the DFT reference (EDIFFG default, 1e-3 eV)
-  max_steps: 500
+  fmax: 0.02              # eV/Å on forces and (via FrechetCellFilter) stress; validated (see README)
+  max_steps: 500          # non-converged runs are rerun with --redo-nonconverged
   optimizer: LBFGS
 
 models:

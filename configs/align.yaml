@@ -1,4 +1,4 @@
-# Module 1: structure <-> text alignment on mp_gap (the task with generated descriptions).
+# Module 2: structure <-> text alignment on mp_gap (the task with generated descriptions).
 task: mp_gap
 text_model: null            # null = the only cached text encoder; or e.g. "matscibert"
 

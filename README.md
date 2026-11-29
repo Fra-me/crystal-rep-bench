@@ -1,33 +1,56 @@
 # crystal-rep-bench
 
-**How much do universal machine-learned interatomic potentials actually know about a crystal, and how do we measure it without fooling ourselves?**
+**What do universal interatomic potentials actually know about crystals, and when can you trust them?**
 
-Universal MLIPs (MACE-MP-0, CHGNet, Orb) are trained to predict energies and forces, but on the way they learn a general-purpose representation of atomic structure. This repo treats them as **frozen crystal encoders** and as **potentials**, and asks four questions:
+A benchmark of three universal machine-learned interatomic potentials (MACE-MP-0, CHGNet, Orb v3) used in the three ways materials foundation models are used in practice:
 
-1. **Probing:** which material properties can be read out of each representation, how data-efficiently, and do they beat classical descriptors?
-2. **Alignment:** can structure representations be aligned with natural-language descriptions of the same crystal, and does that alignment use structure or a chemical shortcut?
-3. **Honest evaluation:** how much do split choices, heavy-tailed targets and the evaluation design itself change the conclusions?
-4. **A real out-of-distribution test:** do these models reproduce the DFT thermodynamics of oxygen-doped Li₆PS₅Cl argyrodite solid electrolytes (453 configurations from my MSc thesis)?
+* as **frozen encoders** for property prediction,
+* as **structure encoders aligned with text**,
+* as **potentials** that replace DFT, tested on 453 DFT configurations from my MSc thesis.
 
-Everything runs on a laptop (MacBook Air M4, 16 GB, CPU/MPS). Every number below has a 95% confidence interval or a seed spread, and every pipeline step is resumable and unit-tested (CI on GitHub Actions).
+## Why this matters
 
-## Key findings
+Pretrained atomistic models are increasingly reused far beyond what they were trained for. Their embeddings feed property predictors, they are being connected to language models, and they stand in for DFT in screening. Each of these uses assumes something about what the model has learned.
 
-**1. Orb v3 learns the most informative crystal representation, and the ranking is robust.** With a linear probe, Orb (trained on OMat24, *not* on Materials Project) is first on average under all five split strategies, and beats MACE-MP-0 on all five tasks by 7–33% (paired bootstrap, every CI excludes zero). The model that never saw Materials Project wins on Materials Project-derived benchmarks: pretraining-data diversity matters more than overlap with the test distribution.
+This repo tests those assumptions directly. The evaluation is built to catch the usual ways benchmarks flatter models: leaky splits, heavy-tailed targets, and shortcuts in text.
 
-**2. Classical descriptors are a hard baseline.** SOAP (geometry) + Magpie (composition) with a linear probe beats MACE-MP-0 and CHGNet on average under every split, and beats *every* MLIP on the phonon task by 34%. Only Orb clears it overall.
+## At a glance
 
-**3. MLIP embeddings are chemistry-dominated.** Aligning structures with text descriptions, then progressively masking chemistry out of the text, shows which representations carry *structural* information: a geometry-only SOAP descriptor keeps 88% of its retrieval score when formulas and elements are masked, Orb 43%, MACE 33%, and composition-only Magpie 28%. MACE behaves closest to a composition descriptor. This agrees with finding 2, from an independent experiment.
-
-**4. On a real out-of-distribution system, universal MLIPs get the physics but not the details.** On 453 DFT configurations of O-doped Li₆PS₅Cl from my thesis, MACE-MP-0 and CHGNet reproduce oxygen's 16e site preference (94–99% of configuration pairs ordered like DFT) and the deep x = 0.8 hull minimum, but find the exact ground state of a composition only 31–62% of the time. Orb's relaxations get trapped on this system; a cross-model diagnosis shows why.
-
-**5. The evaluation design changes the answer.** Random splits are optimistic by 9–27% relative to leave-cluster-out splits; grouping by chemical system barely matters (~2%). A heavy-tailed target (dielectric, skewness 15) *reversed* a model comparison until it was fit in log space. Leave-cluster-out splits penalize representations close to the space the clusters are built in, so we build them in three spaces. Each of these is a unit-tested part of the harness ("Lessons" below).
+| Question | Answer |
+|---|---|
+| Which MLIP learns the most transferable representation? | **Orb v3.** First under all five split strategies; beats MACE-MP-0 on all five tasks by 7–33% (paired bootstrap). |
+| Do MLIP embeddings beat hand-crafted descriptors? | **Only Orb does, on average.** SOAP + Magpie beats MACE-MP-0 and CHGNet, and beats *every* MLIP on phonons by 34%. |
+| Do the embeddings encode structure, or mostly chemistry? | **Mostly chemistry.** Mask element names out of text descriptions and MLIP retrieval drops by 57–67%; a geometry-only descriptor drops by 12%. |
+| Can they replace DFT on a system they have never seen? | **For screening, yes; for ground states, no.** 94–99% of oxygen site preferences right, but the exact ground state only 31–62% of the time. |
+| Is the best encoder also the best potential? | **No.** Orb, the best encoder, gets trapped in relaxations on the thesis system; a cross-model diagnosis shows why. |
+| How much does evaluation design matter? | **A lot.** Random splits are 9–27% optimistic; one target transform *reversed* a model ranking. |
 
 ![](results/figures/fig1_probe_skill_by_split.png)
 
-![](results/figures/fig3_alignment_masking.png)
+*Each line is one representation, each column one way of building the test set, from random to leave-cluster-out. The ranking holds under every split; everything gets worse when the test materials are genuinely new.*
 
-## Module 2: probing frozen representations
+**Scope.** About 38k structures from five Matbench tasks, seven representations, five split strategies, a CLIP-style structure–text model with four levels of text masking, and about 1,350 MLIP relaxations of 104-atom cells. Everything runs on a laptop (MacBook Air M4, 16 GB, CPU/MPS). Every number has a 95% confidence interval or a seed spread. Every pipeline step is resumable and unit-tested, with CI on GitHub Actions.
+
+## Findings in more detail
+
+**1. Orb v3 learns the most informative crystal representation, and the ranking is robust.** With a linear probe, Orb is first on average under all five split strategies. It beats MACE-MP-0 on all five tasks by 7–33% (paired bootstrap, every CI excludes zero). Orb was trained on OMat24, *not* on Materials Project, yet wins on Materials Project-derived benchmarks. This suggests that pretraining-data diversity matters more than overlap with the test distribution, although architecture and model size also differ between the models.
+
+**2. Classical descriptors are a hard baseline.** SOAP (geometry) + Magpie (composition) with a linear probe beats MACE-MP-0 and CHGNet on average under every split, and beats *every* MLIP on the phonon task by 34%. Only Orb clears it overall.
+
+**3. MLIP embeddings are chemistry-dominated.** We align structures with text descriptions, then progressively mask chemistry out of the text. This shows which representations carry *structural* information. When formulas and elements are masked, the share of the retrieval score each representation keeps is:
+
+* geometry-only SOAP: 88%
+* Orb: 43%
+* MACE: 33%
+* composition-only Magpie: 28%
+
+MACE behaves closest to a composition descriptor. This agrees with finding 2, from an independent experiment.
+
+**4. On a real out-of-distribution system, universal MLIPs get the physics but not the details.** On 453 DFT configurations of O-doped Li₆PS₅Cl from my thesis, MACE-MP-0 and CHGNet reproduce two features of the DFT reference: oxygen's 16e site preference (94–99% of configuration pairs ordered like DFT) and the deep x = 0.8 hull minimum. But they find the exact ground state of a composition only 31–62% of the time. Orb's relaxations get trapped on this system; a cross-model diagnosis shows why.
+
+**5. The evaluation design changes the answer.** Random splits are optimistic by 9–27% relative to leave-cluster-out splits, while grouping by chemical system barely matters (~2%). A heavy-tailed target (dielectric, skewness 15) *reversed* a model comparison until it was fit in log space. Leave-cluster-out splits also penalize representations close to the space the clusters are built in, so we build them in three spaces. Each of these is a unit-tested part of the harness ("Lessons" below).
+
+## Module 1: probing frozen representations
 
 Five Matbench tasks, ~38k structures. Each representation is a frozen embedding (per-atom features, mean (+ std) pooled); a **ridge** probe (tuning-free, primary) and a small **MLP** (fixed hyperparameters, complementary) are trained on top with 5-fold CV. Out-of-fold MAE is reported with a 95% bootstrap CI against a predict-the-median baseline.
 
@@ -59,7 +82,7 @@ Further observations:
 
 ![](results/figures/fig2_learning_curves.png)
 
-## Module 1: structure ↔ text alignment
+## Module 2: structure ↔ text alignment
 
 A CLIP-style model aligns frozen structure embeddings with frozen [MatSciBERT](https://huggingface.co/m3rg-iitd/matscibert) embeddings of [Robocrystallographer](https://github.com/hackingmaterials/robocrystallographer) descriptions (10k structures). Only two small projection heads and a temperature are trained (symmetric InfoNCE, early stopping on validation loss). Retrieval is evaluated on fixed pools of 1,000 held-out structures (chance Recall@1 = 0.001), averaged over 5 pools and 3 seeds, under a random and a leave-cluster-out split.
 
@@ -82,16 +105,18 @@ Text → structure Recall@1 (mean of 3 seeds):
 | SOAP (geometry only) | 0.488 | **0.431** | **0.405** | **0.276** | 0.091 |
 
 * **With full text, alignment measures chemistry recognition:** composition-only Magpie nearly matches MACE.
-* **Masking chemistry reverses the ranking.** On the hardest setting (topology-only text, unseen material clusters) Orb is best.
+* **Masking chemistry reverses the ranking.** Once formulas and elements are gone, geometry-only SOAP leads on random splits. On the hardest setting (topology-only text, unseen material clusters), Orb is highest, within noise of SOAP.
 * **Prototype names are not a shortcut:** the information is redundant with space group and coordination.
 * **Structure and chemistry cannot be fully separated.** Masking bond lengths removes about a quarter of the remaining composition signal, but Magpie stays 175× above chance on topology-only text: in real materials, coordination preferences and stoichiometry are themselves chemical. We quantify the leak rather than claim it is gone.
+
+![](results/figures/fig3_alignment_masking.png)
 
 ```bash
 $A scripts/query_demo.py "[ELEMENT] is bonded to four equivalent [ELEMENT] atoms to form corner-sharing tetrahedra"
 ```
 The demo searches held-out structures only. Free-text queries work less well than queries in the training text's (templated) style, an honest limitation of synthetic descriptions.
 
-## Module 3b: MLIPs as potentials on O-doped Li₆PS₅Cl
+## Module 3: MLIPs as potentials on O-doped Li₆PS₅Cl
 
 453 DFT configurations of Li₆PS₅₍₁₋ₓ₎O₅ₓCl, where x is the fraction of S replaced by O (x = 1 is the all-oxide end member Li₆PO₅Cl; 2×1×1 supercell, 104 atoms) from my MSc thesis: 3 levels of S/Cl anti-site disorder × up to 13 oxygen contents × oxygen distributions over the 16e/4d/4a Wyckoff sites × geometrically distinct configurations. The DFT reference finds oxygen strongly preferring 16e and a convex hull whose only stable doped composition is x = 0.8, plus x = 0.025–0.05 at 12.5% and 37.5% disorder.
 
@@ -141,6 +166,13 @@ Each is encoded in the code and covered by a unit test.
 * **A cluster split is defined in some space, and that space is not neutral.** Orb, MACE and SOAP+Magpie are each penalized most when clusters are built in their own space (Orb +27% in Orb space, MACE +24% in MACE space, SOAP+Magpie +24% in its own). We report three spaces; the top of the ranking does not move.
 * **Paired comparisons, not overlapping CIs.** "Is A better than B" is answered with a paired bootstrap on the same samples (`compare_reps.py`).
 
+## What I would do next with more compute
+
+* **Unfreeze the encoder.** Fine-tune the structure encoder (full or LoRA) inside the alignment objective, and test whether the gained retrieval survives chemistry masking or is more chemistry.
+* **Probe during pretraining.** Probe intermediate layers and training checkpoints to see when, and in which layer, each property becomes linearly decodable.
+* **Scale the encoders.** Run larger MACE and Orb variants with distributed embedding extraction. The caches are already chunked and content-addressed, so only the compute layer changes.
+* **Close the ground-state gap.** Fine-tune on a few hundred LPSCO configurations and measure how many DFT points it takes to find the right ground state.
+
 ## Limitations
 
 * Small scale by design: frozen encoders, ridge/MLP probes and projection heads, no distributed training. The pipeline is built to scale (resumable chunked caches, encoders decoupled from analysis, content-hashed cache keys), but has only run on one laptop.
@@ -187,14 +219,14 @@ envs/.venv-orb/bin/python    scripts/embed.py --encoder orb_v3_direct_omat --tas
 $A scripts/embed.py --encoder soap_geom --tasks all
 $A scripts/embed.py --encoder magpie    --tasks all
 
-# Module 2
+# Module 1
 $A scripts/run_probes.py && $A scripts/summarize_probes.py && $A scripts/compare_reps.py
 
-# Module 1
+# Module 2
 $A scripts/embed_texts.py --subset 10000 --device mps
 $A scripts/train_align.py && $A scripts/summarize_align.py
 
-# Module 3b (needs the thesis data, see configs/lpsco.yaml)
+# Module 3 (needs the thesis data; set paths in configs/lpsco.local.yaml)
 $A scripts/prepare_lpsco.py
 envs/.venv-mace/bin/python scripts/relax_lpsco.py --model mace_mp_small   # likewise chgnet, orb
 $A scripts/analyze_lpsco.py
@@ -202,6 +234,10 @@ $A scripts/analyze_lpsco.py
 $A scripts/make_figures.py
 $A -m pytest -q
 ```
+
+## Author
+
+Francesco Modica, MSc Applied Physics, TU Delft. Module 3 uses DFT data from my MSc thesis on oxygen-doped argyrodite solid electrolytes (Storage of Electrochemical Energy group).
 
 ## License
 

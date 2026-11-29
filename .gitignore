@@ -20,3 +20,4 @@ results_v*/
 results/align_models/
 logs_*.txt
 results/lpsco/
+configs/lpsco.local.yaml

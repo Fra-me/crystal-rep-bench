@@ -1,4 +1,4 @@
-"""Module 3b analysis: does each MLIP reproduce the DFT physics of O-doped Li6PS5Cl?  [analysis env]
+"""Module 3 analysis: does each MLIP reproduce the DFT physics of O-doped Li6PS5Cl?  [analysis env]
 
     python scripts/analyze_lpsco.py
 

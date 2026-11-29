@@ -1,4 +1,4 @@
-"""Module 1: train structure<->text alignment for every (structure rep, text variant, split, seed).
+"""Module 2: train structure<->text alignment for every (structure rep, text variant, split, seed).
 
     python scripts/train_align.py                 # full grid in configs/align.yaml (resumable)
     python scripts/train_align.py --quick         # 1 seed, random split only

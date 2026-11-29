@@ -1,4 +1,4 @@
-"""Module 1: CLIP-style alignment between frozen structure and frozen text embeddings.
+"""Module 2: CLIP-style alignment between frozen structure and frozen text embeddings.
 
 Only two small projection heads (and a temperature) are trained, with the symmetric InfoNCE
 loss of CLIP. Retrieval is evaluated on a *fixed-size* candidate pool, averaged over several

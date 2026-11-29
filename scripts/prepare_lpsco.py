@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
+import yaml
 from pymatgen.core import Structure
 
 from crystalrep.config import DATA, ROOT, load_yaml
@@ -21,9 +22,16 @@ OUT = DATA / "lpsco" / "lpsco.jsonl.gz"
 
 def main() -> None:
     cfg = load_yaml("lpsco.yaml")
+    # Machine-specific paths live in the git-ignored configs/lpsco.local.yaml.
+    local = ROOT / "configs" / "lpsco.local.yaml"
+    if local.exists():
+        override = yaml.safe_load(local.read_text()) or {}
+        cfg.update({k: override[k] for k in ("geomopt", "x0_poscars") if k in override})
+    if not cfg.get("geomopt"):
+        raise SystemExit("Set geomopt in configs/lpsco.local.yaml (see configs/lpsco.yaml)")
     missing = [d for d, p in cfg["x0_poscars"].items() if not p]
     if missing:
-        raise SystemExit(f"Set x0_poscars for disorder {missing} in configs/lpsco.yaml")
+        raise SystemExit(f"Set x0_poscars for disorder {missing} in configs/lpsco.local.yaml")
     csvs = {d: ROOT / p for d, p in cfg["energy_csvs"].items()}
     good, bad = build(
         Path(cfg["geomopt"]), csvs, {d: Path(p) for d, p in cfg["x0_poscars"].items()}

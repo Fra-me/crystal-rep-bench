@@ -1,4 +1,4 @@
-"""Module 1 headline tables from results/align.csv.  [analysis env]
+"""Module 2 headline tables from results/align.csv.  [analysis env]
 
     python scripts/summarize_align.py                 # text->structure Recall@1
     python scripts/summarize_align.py --metric t2s_MRR

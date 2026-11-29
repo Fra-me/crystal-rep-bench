@@ -1,4 +1,4 @@
-"""ASE calculators for the universal MLIPs (Module 3b). Imports happen inside each builder,
+"""ASE calculators for the universal MLIPs (Module 3). Imports happen inside each builder,
 so this module can be imported in any environment."""
 
 from __future__ import annotations

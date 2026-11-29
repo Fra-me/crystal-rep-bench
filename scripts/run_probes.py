@@ -1,4 +1,4 @@
-"""Module 2: probe every representation on every task and split.  [analysis env]
+"""Module 1: probe every representation on every task and split.  [analysis env]
 
     python scripts/run_probes.py                         # everything in configs/probes.yaml
     python scripts/run_probes.py --tasks jdft2d phonons  # subset

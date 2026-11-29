@@ -2,10 +2,10 @@
 
     python scripts/make_figures.py          # writes results/figures/*.png
 
-fig1_probe_skill_by_split  does the representation ranking survive harder splits? (Module 2)
-fig2_learning_curves       data efficiency of each representation (Module 2)
-fig3_alignment_masking     what does structure<->text alignment rely on? (Module 1)
-The LPSCO figures (Module 3b) are made by analyze_lpsco.py into results/lpsco/ (private data).
+fig1_probe_skill_by_split  does the representation ranking survive harder splits? (Module 1)
+fig2_learning_curves       data efficiency of each representation (Module 1)
+fig3_alignment_masking     what does structure<->text alignment rely on? (Module 2)
+The LPSCO figures (Module 3) are made by analyze_lpsco.py into results/lpsco/ (private data).
 
 Style: one fixed colour per representation across every figure (identity, never rank),
 direct labels + distinct markers so identity never depends on colour alone, recessive axes.

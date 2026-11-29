@@ -1,4 +1,4 @@
-"""Diagnose suspicious MLIP relaxations in Module 3b.
+"""Diagnose suspicious MLIP relaxations in Module 3.
 
 1) Pick the worst outliers of one model (analysis env, after analyze_lpsco.py):
        python scripts/diag_lpsco.py pick --model orb_v3_cons_omat --n 4
